@@ -1,2 +1,64 @@
-# prep-fiction
+<p align="center"><img src="icon.svg" width="96" alt="Prep Fiction"></p>
 
+<h1 align="center">Prep Fiction</h1>
+
+<p align="center">Meal prep au mois : 3 courses max, un budget par course, la liste qui va avec.<br>
+<em>Monthly meal prep: three grocery runs at most, one budget per run, the shopping list that goes with it.</em></p>
+
+---
+
+## Ce que ça fait
+
+- **Mois** : tu choisis 1, 2 ou 3 courses, leurs dates et un budget pour chacune.
+- **Questionnaire par course** : magasin, qui mange, quels repas (p'tit déj, déjeuner, snack, dîner), jours de cuisine et *meal prep mode*, équipement, régime et cuisines, vibe, objectif calories et protéines, allergies, ce que vous n'aimez pas, ce que tu as déjà, budget.
+- **Plan** : les repas jour par jour, les sessions de cuisine, le prix par portion et ce que tu économises.
+- **Liste de courses** rangée par rayon, à cocher et à partager.
+- **Placard automatique** : ce que tu coches entre dans le placard, ce que tu cuisines en sort. Plus besoin de se demander au magasin ce qu'il reste à la maison.
+- **Sans courses** : un meal prep de 1 à 7 jours avec seulement ce que tu as.
+- Français et anglais, thème clair et sombre, installable sur iPhone et Android (PWA).
+
+> Les prix sont des **estimations** : un prix moyen par produit multiplié par un indice par enseigne. Ce ne sont pas des relevés en direct. Les valeurs nutritionnelles sont approximatives.
+
+## Essayer en local
+
+Aucune installation, aucun build.
+
+```sh
+git clone https://github.com/JustSyuki/prep-fiction.git
+cd prep-fiction
+python3 -m http.server 8080
+```
+
+Ouvre `http://localhost:8080`. Sans configuration Firebase, l'appli tourne en **mode local** : les données restent dans le navigateur.
+
+## Mettre ta propre version en ligne
+
+1. **Fork** ce dépôt.
+2. **Cloudflare** → Workers & Pages → Create → *Import a repository* → ton fork. Build command : vide. Deploy command : `npx wrangler deploy`. C'est en ligne en ~1 min.
+3. **Firebase** (facultatif, pour les comptes et la synchro entre appareils) :
+   - Créer un projet, activer *Authentication > Email/Password*.
+   - Créer une base *Firestore* (mode production), coller [`firestore.rules`](firestore.rules) dans l'onglet Règles.
+   - Copier la config de l'app Web dans [`js/firebase-config.js`](js/firebase-config.js).
+   - *Authentication > Settings > Authorized domains* : ajouter l'adresse Cloudflare.
+
+Chaque `git push` redéploie le site automatiquement.
+
+## Structure
+
+| Fichier | Rôle |
+|---|---|
+| [`js/data.js`](js/data.js) | Enseignes et indices de prix, ingrédients (taille et prix du paquet), recettes |
+| [`js/planner.js`](js/planner.js) | Choix des recettes, sessions de cuisine, respect du budget, liste, économies |
+| [`js/app.js`](js/app.js) | Écrans et interactions |
+| [`js/i18n.js`](js/i18n.js) | Tous les textes FR/EN |
+| [`js/cloud.js`](js/cloud.js) | Comptes et synchro Firebase (un document par compte) |
+| [`css/app.css`](css/app.css) | Styles |
+| [`sw.js`](sw.js) | Hors ligne : réseau d'abord, cache sinon |
+
+**Ajouter une recette** : une entrée dans `RECIPES` de `js/data.js`, avec ses ingrédients par portion (ingrédients déclarés dans `ING`). Le régime, les allergènes et le coût sont calculés automatiquement.
+
+**Tests** : `node tests/planner.test.js` (Node 18+).
+
+## Licence
+
+[MIT](LICENSE). Fais-en ce que tu veux, une mention fait plaisir.

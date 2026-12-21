@@ -1,0 +1,16 @@
+rules_version = '2';
+// À coller dans Firebase > Firestore Database > Règles, puis "Publier".
+// Chaque compte lit et écrit uniquement son propre document, limité à ~900 Ko.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow write: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.state is string
+        && request.resource.data.state.size() < 900000;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

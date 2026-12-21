@@ -1,0 +1,9 @@
+// Config Cloudflare Workers. Le nom doit être identique au projet Cloudflare ("prep-fiction").
+// Site 100 % statique : Cloudflare sert le dossier tel quel, sans build.
+{
+  "name": "prep-fiction",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./"
+  }
+}

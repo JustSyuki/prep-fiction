@@ -1,0 +1,6 @@
+{
+  "name": "prep-fiction",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node tests/planner.test.js" }
+}
