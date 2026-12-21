@@ -1,0 +1,16 @@
+# Fichiers du dépôt à NE PAS publier sur le site
+.git
+.gitignore
+.assetsignore
+.DS_Store
+wrangler.jsonc
+README.md
+LICENSE
+firestore.rules
+package.json
+tests
+docs
+node_modules
+.wrangler
+tools
+assets/raw

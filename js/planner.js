@@ -17,17 +17,23 @@ export const fitsMeal = (r, m) => r.m === m || (r.m === 'ld' && (m === 'l' || m 
 const vibesOf = r => (r.t <= 20 ? [...r.v, 'quick'] : r.v);
 
 export function info(r) {
+  let f = INFO.get(r);
+  if (f) return f;
   const kinds = r.i.map(([id]) => ING[id].k);
-  return {
+  f = {
     vegan: kinds.every(k => !k),
     veg: kinds.every(k => k !== 'meat' && k !== 'fish'),
     pesc: kinds.every(k => k !== 'meat'),
     keto: r.k[2] <= 15,
     al: new Set(r.i.flatMap(([id]) => ING[id].al || [])),
   };
+  INFO.set(r, f);
+  return f;
 }
+const INFO = new Map();
 
 export function allowed(r, a) {
+  if (a.nope && a.nope.includes(r.id)) return false;
   const f = info(r);
   if (a.diet && a.diet !== 'none' && !f[a.diet]) return false;
   if ((a.allergies || []).some(x => f.al.has(x))) return false;
@@ -91,6 +97,15 @@ function pick(s, a, ctx, exclude = []) {
     if (ctx.last[s.meal] === r.id) v -= 8;
     if ((ctx.block[s.cook] || []).includes(r.id)) v -= 6;
     if (a.target?.on) v += Math.min((r.k[1] / r.k[0]) * 100, 12) * 0.5; // densité en protéines
+    // ce que l'appli a appris de toi
+    if (a.love && a.love.includes(r.id)) v += 5;
+    if (a.loveCu && r.cu) v += Math.min(3, a.loveCu[r.cu] || 0);
+    if (a.recent && a.recent.includes(r.id)) v -= 3;
+    // envie de voyager : 0 classique, 1 curieux, 2 tour du monde
+    const ex = a.explore ?? 1;
+    v -= r.i.filter(([id]) => ING[id].a === 'world').length * [3, 1.2, 0.4][ex];
+    if (r.c && ex === 2) v += 2.5;
+    if (r.c && ex === 0 && !['fr', 'it', 'med', 'eu'].includes(r.cu)) v -= 4;
     return v;
   };
   const ranked = (fresh.length ? fresh : pool).map(r => [score(r), r]).sort((x, y) => y[0] - x[0]);
@@ -115,15 +130,21 @@ export function buildPlan(a, start, pantry = {}) {
 // Tant que la liste dépasse le budget : remplace la recette dont le changement fait gagner le plus.
 function fitBudget(slots, a, pantry) {
   if (!a.budget) return;
+  const idx = storeIdx(a.store);
+  // shortcut: seulement les 25 recettes les moins chères par créneau, sinon trop lent avec ~500 recettes sur mobile
+  const pools = slots.map(s => {
+    const keep = s.from + s.len - 1 - s.cook;
+    return RECIPES.filter(r => fitsMeal(r, s.meal) && allowed(r, a) && (r.fd >= keep || s.freeze))
+      .sort((x, y) => servingCost(x, idx) - servingCost(y, idx)).slice(0, 25);
+  });
   for (let k = 0; k < 40; k++) {
     const cur = shopping(slots, a, pantry).total;
     if (cur <= a.budget) return;
     let best = null;
     slots.forEach((s, i) => {
-      const keep = s.from + s.len - 1 - s.cook;
       const old = { r: s.r, scale: s.scale };
-      for (const r of RECIPES) {
-        if (r.id === s.r || !fitsMeal(r, s.meal) || !allowed(r, a) || (r.fd < keep && !s.freeze)) continue;
+      for (const r of pools[i]) {
+        if (r.id === s.r) continue;
         if (slots.filter(x => x.r === r.id).length >= 3) continue; // garde un minimum de variété
  s.r = r.id;
  s.scale = scaleFor(r, s.meal, a);

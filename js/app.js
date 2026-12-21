@@ -2,31 +2,40 @@ import { STORES, ING, RECIPES, AISLES, KIT, ALLERGENS, CUISINES, VIBES, DIETS } 
 import * as P from './planner.js';
 import { T } from './i18n.js';
 import * as C from './cloud.js';
+import { morph } from './morph.js';
+import * as TH from './theme.js';
+import { splash } from './splash.js';
+import { FACTS } from './facts.js';
 
-const VERSION = '1.1.0';
+const VERSION = '2.0.0';
 const KEY = 'prepfiction.v1';
 const R = Object.fromEntries(RECIPES.map(r => [r.id, r]));
 const STEPS = ['store', 'people', 'meals', 'days', 'kit', 'diet', 'vibe', 'target', 'allergies', 'dislikes', 'pantry', 'budget'];
 const PRESETS = { cut: { kcal: 1800, p: 140 }, maintain: { kcal: 2300, p: 120 }, bulk: { kcal: 2900, p: 160 } };
 const DEFAULTS = {
   store: 'leclerc', adults: 2, kids: 0, meals: ['b', 'l', 'd'], days: 10, prep: true, cookDays: [6, 2],
-  kit: ['stove', 'oven', 'micro'], diet: 'none', cuisines: [], vibes: [], target: { on: false, kcal: 2300, p: 120 },
+  kit: ['stove', 'oven', 'micro'], diet: 'none', cuisines: [], vibes: [], explore: 1, target: { on: false, kcal: 2300, p: 120 },
   allergies: [], dislikes: [], budget: 80,
 };
+const COUNTRIES = new Set(RECIPES.map(r => r.c).filter(Boolean)).size;
 
-const fresh = () => ({ lang: (navigator.language || 'fr').startsWith('fr') ? 'fr' : 'en', profile: structuredClone(DEFAULTS), used: false, pantry: {}, runs: [] });
+const fresh = () => ({
+  lang: (navigator.language || 'fr').startsWith('fr') ? 'fr' : 'en', profile: structuredClone(DEFAULTS), used: false, pantry: {}, runs: [],
+  theme: { name: 'glass', accent: 'pulp', calm: false }, taste: { love: [], nope: [], cu: {} }, recent: [], fact: 0,
+});
 let S = (() => { try { return { ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return fresh(); } })();
 const save = () => { localStorage.setItem(KEY, JSON.stringify(S)); C.push(S); };
 
 const ui = {
   auth: C.enabled ? 'loading' : 'local', user: null, authErr: '', em: '',
-  tab: 'month', run: null, seg: 'days', fseg: 'pantry', wiz: null, sheet: null, sheetAnim: false, setup: null, q: '', toast: '', anim: true,
+  tab: 'month', run: null, seg: 'days', fseg: 'pantry', wiz: null, dir: 1, sheet: null, closing: false, setup: null, q: '', toast: '',
+  reg: '', emeal: '', elimit: 40, mine: false,
   fridge: { days: 3, ppl: 2, meals: ['l', 'd'], miss: false, res: null },
 };
 
 // ---------- utilitaires ----------
 const t = (k, v = {}) => String(T[S.lang][k] ?? T.fr[k] ?? k).replace(/\{(\w+)\}/g, (_, x) => v[x] ?? '');
-const nm = n => n[S.lang === 'fr' ? 0 : 1];
+const nm = n => n[S.lang === 'fr' ? 0 : 1] ?? n[1] ?? n[0];
 const loc = () => (S.lang === 'fr' ? 'fr-FR' : 'en-GB');
 const money = v => new Intl.NumberFormat(loc(), { style: 'currency', currency: 'EUR' }).format(v);
 const num = (v, d = 0) => new Intl.NumberFormat(loc(), { maximumFractionDigits: d }).format(v);
@@ -45,7 +54,12 @@ const labels = (list, ids) => ids.map(id => label(list, id)).join(', ') || t('no
 const storeName = a => (STORES.find(s => s.id === a.store) || STORES[0]).name;
 const dur = m => (m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`);
 const pantryCount = () => Object.values(S.pantry).filter(v => v > 0).length;
-const top = () => scrollTo(0, 0);
+const top = () => scrollTo({ top: 0, behavior: 'instant' });
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const calm = () => document.documentElement.classList.contains('calm');
+let DN = null;
+const country = c => { if (!c) return ''; if (!DN || DN.l !== S.lang) DN = { l: S.lang, f: new Intl.DisplayNames([loc()], { type: 'region' }) }; try { return DN.f.of(c); } catch { return c; } };
+const taste = a => ({ ...a, love: S.taste.love, nope: S.taste.nope, loveCu: S.taste.cu, recent: S.recent });
 
 function amount(id, n) {
   const u = ING[id].u;
@@ -56,41 +70,72 @@ function amount(id, n) {
 const packLabel = (id, packs) => `${packs} × ${amount(id, ING[id].p)}`;
 
 const I = Object.fromEntries(Object.entries({
-  calendar: '<rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="4"/><path d="M16 2v4M8 2v4M3 10h18"/>',
   utensils: '<path d="M3 2v7a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6a2 2 0 0 0 2 2h3Zm0 0v7"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
   fridge: '<rect x="5" y="2" width="14" height="20" rx="3"/><path d="M5 10h14M9 5v2M9 13v3"/>',
   sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
   chevL: '<path d="m15 18-6-6 6-6"/>', chevR: '<path d="m9 18 6-6-6-6"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', check: '<path d="M20 6 9 17l-5-5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', check: '<path class="ck" d="M20 6 9 17l-5-5"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   share: '<path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M16 6l-4-4-4 4M12 2v13"/>',
   swap: '<path d="M17 3l4 4-4 4M3 7h18M7 21l-4-4 4-4M21 17H3"/>',
+  heart: '<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/>',
+  ban: '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
+  bulb: '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V17h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
 }).map(([k, v]) => [k, `<svg viewBox="0 0 24 24" aria-hidden="true">${v}</svg>`]));
 
+// Chiffres qui défilent : <b data-num="12.5" data-fmt="money">
+const FMT = { money, int: v => num(v), kcal: v => num(v) };
+function countUp() {
+  document.querySelectorAll('[data-num]').forEach(el => {
+    const to = +el.dataset.num, from = el._v ?? 0;
+    el._v = to;
+    if (from === to || calm()) return;
+    const f = FMT[el.dataset.fmt || 'int'];
+    let t0 = 0;
+    const step = now => {
+      if (!t0) t0 = now;
+      const k = Math.min(1, (now - t0) / 750), e = 1 - Math.pow(2, -10 * k);
+      if (el._v !== to) return;
+      el.textContent = f(from + (to - from) * e);
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+}
+const N = (v, fmt = 'int') => `<b class="tab" data-num="${v}" data-fmt="${fmt}">${FMT[fmt](v)}</b>`;
+
 // ---------- petits composants ----------
-const radio = on => `<span class="radio ${on ? 'on' : ''}">${on ? I.check : ''}</span>`;
-const chip = (s, k, v, lab, on, isNum) => `<button class="chip ${on ? 'on' : ''}" data-a="tog" data-s="${s}" data-k="${k}" data-v="${v}" ${isNum ? 'data-num="1"' : ''} aria-pressed="${on}">${lab}</button>`;
+const radio = on => `<span class="radio ${on ? 'on' : ''}">${I.check}</span>`;
+const chip = (s, k, v, lab, on, isNum) => `<button class="chip ${on ? 'on' : ''}" data-a="tog" data-s="${s}" data-k="${k}" data-v="${v}" ${isNum ? 'data-num-v="1"' : ''} aria-pressed="${on}">${lab}</button>`;
 const chips = (s, k, list, cur) => `<div class="chips">${list.map(([id, n]) => chip(s, k, id, nm(n), cur.includes(id))).join('')}</div>`;
 const stepper = (s, k, lab, v, min, max, d = 1) => `<div class="row"><span class="grow">${lab}</span><div class="stepper">
   <button data-a="inc" data-s="${s}" data-k="${k}" data-d="${-d}" data-min="${min}" data-max="${max}" aria-label="−" ${v <= min ? 'disabled' : ''}>${I.minus}</button>
-  <b class="tab">${v}</b>
+  ${N(v)}
   <button data-a="inc" data-s="${s}" data-k="${k}" data-d="${d}" data-min="${min}" data-max="${max}" aria-label="+" ${v >= max ? 'disabled' : ''}>${I.plus}</button></div></div>`;
 const switchRow = (s, k, lab, desc, on) => `<button class="row" data-a="sw" data-s="${s}" data-k="${k}" role="switch" aria-checked="${on}">
   <span class="grow">${lab}${desc ? `<small>${desc}</small>` : ''}</span><span class="sw ${on ? 'on' : ''}"><i></i></span></button>`;
-const segBtn = (k, v, lab) => `<button class="${ui[k] === v ? 'on' : ''}" data-a="seg" data-k="${k}" data-v="${v}">${lab}</button>`;
-const search = r => `<label class="search">${I.search}<input type="search" placeholder="${t('search')}" value="${ui.q}" data-in="q" data-r="${r}" autocomplete="off"></label>`;
+// Contrôle segmenté avec pastille qui glisse
+const seg = (key, opts, cur, act = 'seg') => {
+  const i = Math.max(0, opts.findIndex(o => o[0] === cur));
+  return `<div class="seg" style="--n:${opts.length};--i:${i}"><span class="pill"></span>${opts.map(([v, lab]) => `<button class="${v === cur ? 'on' : ''}" data-a="${act}" data-k="${key}" data-v="${v}">${lab}</button>`).join('')}</div>`;
+};
+const search = () => `<label class="search">${I.search}<input type="search" placeholder="${t('search')}" value="${esc(ui.q)}" data-in="q" autocomplete="off" enterkeyhint="search"></label>`;
 const empty = (title, desc, btn = '') => `<section class="card empty"><h2 class="h2">${title}</h2><p class="sub">${desc}</p>${btn}</section>`;
 const backToMonth = () => `<button class="btn" data-a="tab" data-v="month">${t('tab_month')}</button>`;
+const photo = (r, cls = '') => (r.ph ? `<img class="${cls}" src="assets/recipes/${r.ph}" alt="" loading="lazy" decoding="async">` : '');
 
-// ---------- écrans ----------
+// ---------- écran Mois ----------
 function viewMonth() {
   const runs = [...S.runs].sort((a, b) => a.start.localeCompare(b.start));
   const month = runs[0] ? P.parse(runs[0].start) : new Date();
-  const head = `<header class="top"><span class="brand">Prep Fiction</span><button class="icon-btn" data-a="settings" aria-label="${t('settings')}">${I.sliders}</button></header>
+  const head = `<header class="top"><span class="brand"><img src="icon.svg" alt="" width="28" height="28">Prep Fiction</span><button class="icon-btn" data-a="settings" aria-label="${t('settings')}">${I.sliders}</button></header>
     <h1 class="lt">${cap(month.toLocaleDateString(loc(), { month: 'long', year: 'numeric' }))}</h1>`;
   const noShop = `<div class="group"><button class="row" data-a="noShop"><span class="grow">${t('noShop')}<small>${t('noShopD')}</small></span>${I.chevR}</button></div>`;
-  if (!runs.length) return head + empty(t('emptyT'), t('emptyD'), `<button class="btn" data-a="setup">${t('planMonth')}</button>`) + noShop;
+  if (!runs.length) return head + empty(t('emptyT'), t('emptyD'), `<button class="btn" data-a="setup">${t('planMonth')}</button>`) + insights() + factCard() + noShop;
   const planned = runs.filter(r => r.list);
   const spent = sum(planned, r => r.list.total);
   const budget = sum(runs, r => r.budget);
@@ -98,22 +143,62 @@ function viewMonth() {
   return `${head}
   <section class="card hero">
     <p class="label">${t('monthBudget')}</p>
-    <p class="big">${money(spent)}</p>
+    <p class="big">${N(spent, 'money')}</p>
     <p class="sub">${t('of', { x: money(budget) })}</p>
     <div class="bar"><i style="transform:scaleX(${budget ? Math.min(1, spent / budget) : 0})"></i></div>
     ${saved > 0.005 ? `<p class="saved"><mark>${money(saved)}</mark> ${t('saved')}</p>` : ''}
   </section>
+  ${todayCard()}
+  ${insights()}
   <h2 class="sh">${t('runs')}</h2>
   <div class="group">${runs.map(r => {
     const st = !r.list ? t('stTodo') : r.list.items.every(x => !x.packs || r.checked[x.id]) ? t('stDone') : t('stReady');
-    return `<button class="row" data-a="openRun" data-id="${r.id}"><span class="badge">${r.n}</span>
+    return `<button class="row" data-a="openRun" data-id="${r.id}"><span class="badge ${r.list ? 'on' : ''}">${r.n}</span>
       <span class="grow">${t('run', { n: r.n })}<small>${range(r)} · ${storeName(r.a || S.profile)}</small></span>
       <span class="end"><b class="tab">${money(r.list ? r.list.total : r.budget)}</b><small>${st}</small></span>${I.chevR}</button>`;
   }).join('')}</div>
+  ${factCard()}
   ${noShop}
   <button class="btn ghost" data-a="setup">${t('editMonth')}</button>`;
 }
 
+function todayCard() {
+  const today = P.iso(new Date());
+  const r = S.runs.find(x => x.slots && x.start <= today && today <= P.addDays(x.start, x.days - 1));
+  if (!r) return '';
+  const d = Math.round((P.parse(today) - P.parse(r.start)) / 864e5);
+  const items = P.MEALS.filter(m => r.a.meals.includes(m)).map(m => [m, r.slots.findIndex(s => s.meal === m && s.from <= d && d < s.from + s.len)]).filter(([, i]) => i >= 0);
+  if (!items.length) return '';
+  return `<h2 class="sh">${t('today')}</h2><div class="rail">${items.map(([m, i]) => {
+    const x = R[r.slots[i].r];
+    return `<button class="tcard ${x.ph ? '' : 'np'}" data-a="slot" data-run="${r.id}" data-i="${i}">${photo(x)}<span class="tc-t"><small>${t('m_' + m)}</small>${esc(nm(x.n))}</span></button>`;
+  }).join('')}</div>`;
+}
+
+function insights() {
+  const planned = S.runs.filter(r => r.slots);
+  const cards = [];
+  if (planned.length) {
+    const ids = planned.flatMap(r => r.slots.map(s => s.r));
+    const countries = new Set(ids.map(id => R[id]?.c).filter(Boolean)).size;
+    const days = sum(planned, r => r.days);
+    const prot = sum(planned, r => sum(r.slots, s => R[s.r].k[1] * s.scale * s.len)) / Math.max(1, days);
+    const serv = sum(planned, r => r.list.servings), spent = sum(planned, r => r.list.total);
+    cards.push([N(Math.round(prot)), ' g', t('ins_prot')], [N(serv ? spent / serv : 0, 'money'), '', t('ins_serving')], [N(countries), '', t('ins_countries')]);
+  } else {
+    cards.push([N(RECIPES.length), '', t('ins_lib')], [N(COUNTRIES), '', t('ins_libc')]);
+  }
+  if (S.taste.love.length) cards.push([N(S.taste.love.length), '', t('ins_love')]);
+  return `<div class="rail ins">${cards.map(([v, u, l]) => `<div class="card mini"><p class="mid">${v}${u}</p><small>${l}</small></div>`).join('')}</div>`;
+}
+
+function factCard() {
+  const f = FACTS[S.fact % FACTS.length];
+  return `<section class="card fact" data-a="fact" role="button" tabindex="0">
+    <span class="fi">${I.bulb}</span><p data-key="f${S.fact % FACTS.length}" class="ft">${nm(f)}</p><small class="label">${t('nextFact')}</small></section>`;
+}
+
+// ---------- écran Plan ----------
 function curRun() {
   const planned = S.runs.filter(r => r.slots).sort((a, b) => a.start.localeCompare(b.start));
   return planned.find(r => r.id === ui.run) || planned[0];
@@ -122,42 +207,50 @@ function curRun() {
 function runSwitch(r) {
   const planned = S.runs.filter(x => x.slots).sort((a, b) => a.start.localeCompare(b.start));
   if (planned.length < 2) return '';
-  return `<div class="seg">${planned.map(x => `<button class="${x.id === r.id ? 'on' : ''}" data-a="pickRun" data-id="${x.id}">${t('run', { n: x.n })}</button>`).join('')}</div>`;
+  return seg('run', planned.map(x => [x.id, t('run', { n: x.n })]), r.id, 'pickRun');
 }
 
 function viewPlan() {
   const r = curRun();
   if (!r) return `<h1 class="lt">${t('tab_plan')}</h1>` + empty(t('noPlanT'), t('noPlanD'), backToMonth());
   const L = r.list, over = L.total - r.budget, saved = L.pantrySaved + L.storeSaved;
+  const prot = sum(r.slots, s => R[s.r].k[1] * s.scale * s.len) / r.days;
+  const countries = uniq(r.slots.map(s => R[s.r].c).filter(Boolean)).length;
   return `${runSwitch(r)}
   <div><h1 class="lt">${t('run', { n: r.n })}</h1><p class="sub">${range(r)} · ${storeName(r.a)}</p></div>
   <section class="ticket">
     <div class="tk-row"><span class="label">${t('total')}</span><span class="label">${t('budgetOf', { x: money(r.budget) })}</span></div>
-    <p class="big">${money(L.total)}</p>
+    <p class="big">${N(L.total, 'money')}</p>
     <div class="tk-grid">
-      <div><b class="tab">${num(L.servings)}</b><small>${t('portions')}</small></div>
-      <div><b class="tab">${money(L.servings ? L.total / L.servings : 0)}</b><small>${t('perServing')}</small></div>
-      <div><b class="tab">${uniq(r.slots.map(s => s.r)).length}</b><small>${t('recipes')}</small></div>
+      <div>${N(L.servings)}<small>${t('portions')}</small></div>
+      <div>${N(L.servings ? L.total / L.servings : 0, 'money')}<small>${t('perServing')}</small></div>
+      <div>${N(Math.round(prot))}<small>${t('proteinDay')}</small></div>
     </div>
     ${saved > 0.005 ? `<p class="saved"><mark>${money(saved)}</mark> ${t('saved')}<small>${t('savedHow', { a: money(L.pantrySaved), b: money(L.storeSaved) })}</small></p>` : ''}
+    ${countries ? `<p class="saved">${t('tripN', { n: countries })}</p>` : ''}
   </section>
   ${over > 0.005 ? `<p class="note warn">${t('over', { x: money(over) })}</p>` : ''}
   ${(r.missing || []).length ? `<p class="note warn">${t('noRecipe', { m: r.missing.map(m => t('m_' + m)).join(', ') })}</p>` : ''}
-  <div class="seg">${segBtn('seg', 'days', t('days'))}${segBtn('seg', 'sessions', t('sessions'))}</div>
-  ${ui.seg === 'days' ? planDays(r) : planSessions(r)}`;
+  ${seg('seg', [['days', t('days')], ['sessions', t('sessions')]], ui.seg)}
+  <div data-key="seg-${ui.seg}" class="stack">${ui.seg === 'days' ? planDays(r) : planSessions(r)}</div>`;
+}
+
+function slotRow(r, i, extra = '') {
+  const s = r.slots[i], x = R[s.r];
+  return `<button class="row rrow" data-a="slot" data-i="${i}">${x.ph ? `<span class="thumb">${photo(x)}</span>` : `<span class="thumb np">${esc(nm(x.n).charAt(0))}</span>`}
+    <span class="grow"><small class="up">${t('m_' + s.meal)}${x.c ? ' · ' + country(x.c) : ''}</small>${esc(nm(x.n))}<small>${extra}</small></span>${I.chevR}</button>`;
 }
 
 function planDays(r) {
-  const meals = P.MEALS.filter(m => r.a.meals.includes(m));
   let h = '';
+  const meals = P.MEALS.filter(m => r.a.meals.includes(m));
   for (let d = 0; d < r.days; d++) {
-    const found = meals.map(m => [m, r.slots.findIndex(s => s.meal === m && s.from <= d && d < s.from + s.len)]).filter(([, i]) => i >= 0);
-    const kcal = sum(found, ([, i]) => R[r.slots[i].r].k[0] * r.slots[i].scale);
-    h += `<h2 class="sh">${day(P.addDays(r.start, d))}<span class="tab">${num(kcal)} kcal</span></h2><div class="group">${found.map(([m, i]) => {
+    const found = meals.map(m => r.slots.findIndex(s => s.meal === m && s.from <= d && d < s.from + s.len)).filter(i => i >= 0);
+    const kcal = sum(found, i => R[r.slots[i].r].k[0] * r.slots[i].scale);
+    h += `<h2 class="sh">${day(P.addDays(r.start, d))}<span class="tab">${num(kcal)} kcal</span></h2><div class="group">${found.map(i => {
       const s = r.slots[i], x = R[s.r];
       const meta = s.cook === d ? '' : ' · ' + (r.a.prep ? t('preppedOn', { d: day(P.addDays(r.start, s.cook), { weekday: 'short' }) }) : t('leftovers'));
-      return `<button class="row" data-a="slot" data-i="${i}"><span class="meal">${t('m_' + m)}</span>
-        <span class="grow">${nm(x.n)}<small>${num(x.k[0] * s.scale)} kcal${meta}</small></span>${I.chevR}</button>`;
+      return slotRow(r, i, `${num(x.k[0] * s.scale)} kcal${meta}`);
     }).join('')}</div>`;
   }
   return h;
@@ -169,45 +262,74 @@ function planSessions(r) {
     const list = r.slots.map((s, i) => [s, i]).filter(([s]) => s.cook === c);
     const mins = sum(uniq(list.map(([s]) => s.r)), id => R[id].t);
     const done = !!r.done[c];
-    return `<section class="card session">
-      <div class="tk-row"><h2 class="h2">${t('session', { d: day(P.addDays(r.start, c)) })}</h2><small class="label">${t('cumTime', { x: dur(mins) })}</small></div>
-      <div class="group inset">${list.map(([s, i]) => `<button class="row" data-a="slot" data-i="${i}"><span class="meal">${t('m_' + s.meal)}</span>
- <span class="grow">${nm(R[s.r].n)}<small>${t('servingsN', { n: num(s.len * ppl, 1) })}${s.freeze ? ' · ' + t('freeze') : ''}</small></span>${I.chevR}</button>`).join('')}</div>
+    return `<section class="card session ${done ? 'done' : ''}">
+      <div class="tk-row"><h2 class="h2">${t('session', { d: day(P.addDays(r.start, c)) })}</h2><small class="label">${I.clock}${t('cumTime', { x: dur(mins) })}</small></div>
+      <div class="group inset">${list.map(([s, i]) => slotRow(r, i, `${t('servingsN', { n: num(s.len * ppl, 1) })}${s.freeze ? ' · ' + t('freeze') : ''}`)).join('')}</div>
       <button class="btn ${done ? 'ghost' : ''}" data-a="cooked" data-c="${c}">${done ? t('cookedDone') : t('cooked')}</button>
     </section>`;
   }).join('');
 }
 
+// ---------- écran Liste ----------
 function viewList() {
   const r = curRun();
   if (!r) return `<h1 class="lt">${t('tab_list')}</h1>` + empty(t('noPlanT'), t('noPlanD'), backToMonth());
   const buy = r.list.items.filter(x => x.packs > 0), home = r.list.items.filter(x => x.have > 0);
   const left = sum(buy.filter(x => !r.checked[x.id]), x => x.price);
+  const done = buy.filter(x => r.checked[x.id]).length;
   return `${runSwitch(r)}
   <header class="top"><h1 class="lt">${t('tab_list')}</h1><button class="icon-btn" data-a="share" aria-label="${t('share')}">${I.share}</button></header>
-  <section class="card hero"><p class="label">${storeName(r.a)} · ${range(r)}</p><p class="big">${money(r.list.total)}</p><p class="sub">${t('left', { x: money(left) })}</p></section>
+  <section class="card hero"><p class="label">${storeName(r.a)} · ${range(r)}</p><p class="big">${N(left, 'money')}</p>
+    <p class="sub">${t('leftOf', { a: done, b: buy.length, x: money(r.list.total) })}</p>
+    <div class="bar"><i style="transform:scaleX(${buy.length ? done / buy.length : 0})"></i></div></section>
   ${AISLES.map(([aid, lab]) => {
     const xs = buy.filter(x => ING[x.id].a === aid);
     if (!xs.length) return '';
     return `<h2 class="sh">${nm(lab)}</h2><div class="group">${xs.map(x => {
       const on = !!r.checked[x.id];
       return `<button class="row check ${on ? 'on' : ''}" data-a="check" data-id="${x.id}" aria-pressed="${on}">${radio(on)}
-        <span class="grow">${nm(ING[x.id].n)}<small>${packLabel(x.id, x.packs)}</small></span><span class="tab">${money(x.price)}</span></button>`;
+ <span class="grow">${esc(nm(ING[x.id].n))}<small>${packLabel(x.id, x.packs)}</small></span><span class="tab price">${money(x.price)}</span></button>`;
     }).join('')}</div>`;
   }).join('')}
-  ${home.length ? `<h2 class="sh">${t('atHome')}</h2><div class="group">${home.map(x => `<div class="row"><span class="grow">${nm(ING[x.id].n)}<small>${amount(x.id, x.have)}</small></span></div>`).join('')}</div>` : ''}
+  ${home.length ? `<h2 class="sh">${t('atHome')}</h2><div class="group">${home.map(x => `<div class="row"><span class="grow">${esc(nm(ING[x.id].n))}<small>${amount(x.id, x.have)}</small></span></div>`).join('')}</div>` : ''}
   <p class="foot">${t('basics')}</p>`;
 }
 
+// ---------- écran Explorer ----------
+function viewExplore() {
+  const q = norm(ui.q);
+  const mine = taste(S.profile);
+  let list = RECIPES.filter(r => (!ui.reg || r.cu === ui.reg) && (!ui.emeal || P.fitsMeal(r, ui.emeal))
+    && (!ui.mine || P.allowed(r, mine))
+    && (!q || norm(`${nm(r.n)} ${r.nn || ''} ${country(r.c)}`).includes(q)));
+  const love = new Set(S.taste.love);
+  list = list.sort((a, b) => love.has(b.id) - love.has(a.id) || !!b.ph - !!a.ph);
+  const shown = list.slice(0, ui.elimit);
+  const regs = [['', t('allRegions')], ...CUISINES.map(([id, n]) => [id, nm(n)])];
+  return `<header class="top"><h1 class="lt">${t('tab_explore')}</h1></header>
+  ${search()}
+  <div class="rail chips-rail">${regs.map(([id, lab]) => `<button class="chip ${ui.reg === id ? 'on' : ''}" data-a="reg" data-v="${id}">${lab}</button>`).join('')}</div>
+  ${seg('emeal', [['', t('all')], ['b', t('m_b')], ['l', t('mainDish')], ['s', t('m_s')]], ui.emeal)}
+  <div class="tk-row"><p class="label">${t('exploreN', { n: num(list.length) })}</p>
+    <button class="mini-sw" data-a="mine" role="switch" aria-checked="${ui.mine}"><span class="label">${t('forMe')}</span><span class="sw sm ${ui.mine ? 'on' : ''}"><i></i></span></button></div>
+  <div class="grid">${shown.map(r => `<button class="rcard ${r.ph ? '' : 'np'}" data-a="rec" data-id="${r.id}" data-key="${r.id}">
+      ${r.ph ? `<span class="rimg">${photo(r)}</span>` : ''}
+      ${love.has(r.id) ? `<span class="lv">${I.heart}</span>` : ''}
+      <span class="rmeta"><b>${esc(nm(r.n))}</b><small>${r.c ? country(r.c) + ' · ' : ''}${r.t} min</small></span></button>`).join('')}</div>
+  ${list.length > shown.length ? `<button class="btn ghost" data-a="more">${t('more')}</button>` : ''}
+  <p class="foot">${t('creditsShort')}</p>`;
+}
+
+// ---------- écran Frigo ----------
 function pantryPick() {
   const q = norm(ui.q);
   return AISLES.map(([aid, lab]) => {
-    const ids = Object.keys(ING).filter(id => ING[id].a === aid && (!q || norm(nm(ING[id].n)).includes(q)));
+    const ids = Object.keys(ING).filter(id => ING[id].a === aid && (aid !== 'world' || S.pantry[id] || q) && (!q || norm(nm(ING[id].n)).includes(q)));
     if (!ids.length) return '';
     return `<h2 class="sh">${nm(lab)}</h2><div class="group">${ids.map(id => {
       const h = S.pantry[id] || 0;
-      return `<div class="row"><span class="grow">${nm(ING[id].n)}${h ? `<small>${amount(id, h)}</small>` : ''}</span><div class="stepper">
-        ${h ? `<button data-a="pan" data-id="${id}" data-d="-1" aria-label="−">${I.minus}</button>` : ''}
+      return `<div class="row"><span class="grow">${esc(nm(ING[id].n))}${h ? `<small>${amount(id, h)}</small>` : ''}</span><div class="stepper">
+ ${h ? `<button data-a="pan" data-id="${id}" data-d="-1" aria-label="−">${I.minus}</button>` : ''}
         <button data-a="pan" data-id="${id}" data-d="1" aria-label="+">${I.plus}</button></div></div>`;
     }).join('')}</div>`;
   }).join('');
@@ -215,16 +337,16 @@ function pantryPick() {
 
 function dislikePick(a) {
   const q = norm(ui.q);
-  const ids = Object.keys(ING).filter(id => !q || norm(nm(ING[id].n)).includes(q))
+  const ids = Object.keys(ING).filter(id => (ING[id].a !== 'world' || a.dislikes.includes(id) || q) && (!q || norm(nm(ING[id].n)).includes(q)))
     .sort((x, y) => a.dislikes.includes(y) - a.dislikes.includes(x));
-  return `<div class="chips">${ids.map(id => chip('w', 'dislikes', id, nm(ING[id].n), a.dislikes.includes(id))).join('')}</div>`;
+  return `<div class="chips">${ids.slice(0, 120).map(id => chip('w', 'dislikes', id, esc(nm(ING[id].n)), a.dislikes.includes(id))).join('')}</div>`;
 }
 
 function viewFridge() {
   const n = pantryCount();
   const f = ui.fridge;
-  const head = `<h1 class="lt">${t('tab_fridge')}</h1><div class="seg">${segBtn('fseg', 'pantry', t('pantry'))}${segBtn('fseg', 'cook', t('cookNow'))}</div>`;
-  if (ui.fseg === 'pantry') return `${head}<p class="sub">${n ? t('inPantry', { n }) : t('pantryEmpty')}</p>${search('pantry')}<div id="pick">${pantryPick()}</div>`;
+  const head = `<h1 class="lt">${t('tab_fridge')}</h1>${seg('fseg', [['pantry', t('pantry')], ['cook', t('cookNow')]], ui.fseg)}`;
+  if (ui.fseg === 'pantry') return `${head}<p class="sub">${n ? t('inPantry', { n }) : t('pantryEmpty')}</p>${search()}<div class="stack" data-key="pantry">${pantryPick()}</div>`;
   return `${head}
   <div class="group">${stepper('f', 'days', t('howManyDays'), f.days, 1, 7)}${stepper('f', 'ppl', t('people'), f.ppl, 1, 8)}</div>
   <div class="chips">${P.MEALS.map(m => chip('f', 'meals', m, t('m_' + m), f.meals.includes(m))).join('')}</div>
@@ -237,8 +359,11 @@ function fridgeRes(res) {
   const f = ui.fridge;
   if (!res.out.length) return `<p class="note">${t('nothing')}</p>`;
   const span = x => (x.len > 1 ? t('dayRange', { a: x.from + 1, b: x.from + x.len }) : t('dayOne', { a: x.from + 1 }));
-  return `<div class="group">${res.out.map(x => `<button class="row" data-a="frec" data-id="${x.r}" data-n="${x.len * f.ppl}"><span class="meal">${t('m_' + x.meal)}</span>
-    <span class="grow">${nm(R[x.r].n)}<small>${span(x)} · ${t('servingsN', { n: x.len * f.ppl })}${x.miss.length ? ' · ' + t('toPick') + ' : ' + x.miss.map(id => nm(ING[id].n)).join(', ') : ''}</small></span>${I.chevR}</button>`).join('')}</div>
+  return `<div class="group" data-key="fres-${res.out.map(x => x.r).join()}">${res.out.map(x => {
+    const r = R[x.r];
+    return `<button class="row rrow" data-a="frec" data-id="${x.r}" data-n="${x.len * f.ppl}">${r.ph ? `<span class="thumb">${photo(r)}</span>` : `<span class="thumb np">${esc(nm(r.n).charAt(0))}</span>`}
+    <span class="grow"><small class="up">${t('m_' + x.meal)} · ${span(x)}</small>${esc(nm(r.n))}<small>${t('servingsN', { n: x.len * f.ppl })}${x.miss.length ? ' · ' + t('toPick') + ' : ' + x.miss.map(id => esc(nm(ING[id].n))).join(', ') : ''}</small></span>${I.chevR}</button>`;
+  }).join('')}</div>
   ${Object.entries(res.uncovered).map(([m, n]) => `<p class="note warn">${t('uncovered', { m: t('m_' + m), n })}</p>`).join('')}`;
 }
 
@@ -246,7 +371,7 @@ function fridgeRes(res) {
 const live = a => { const sv = P.people(a) * a.days * a.meals.length; return t('liveBudget', { n: num(sv), x: money(sv ? a.budget / sv : 0) }); };
 
 const STEP = {
-  recap: a => `<div class="group">${STEPS.map(s => `<button class="row" data-a="wgo" data-v="${s}"><span class="grow">${t('r_' + s)}<small>${summary(s, a)}</small></span>${I.chevR}</button>`).join('')}</div>`,
+  recap: a => `<div class="group">${STEPS.map(s => `<button class="row" data-a="wgo" data-v="${s}"><span class="grow">${t('r_' + s)}<small>${esc(summary(s, a))}</small></span>${I.chevR}</button>`).join('')}</div>`,
   store: a => `<div class="group">${STORES.map(s => `<button class="row" data-a="set" data-s="w" data-k="store" data-v="${s.id}" aria-pressed="${a.store === s.id}">
     <span class="grow">${s.name}</span><small class="label tab">${s.idx === 1 ? t('avg') : `${s.idx < 1 ? '−' : '+'}${Math.round(Math.abs(1 - s.idx) * 100)} %`}</small>${radio(a.store === s.id)}</button>`).join('')}</div>`,
   people: a => `<div class="group">${stepper('w', 'adults', t('adults'), a.adults, 1, 8)}${stepper('w', 'kids', t('kids'), a.kids, 0, 6)}</div>`,
@@ -257,7 +382,9 @@ const STEP = {
   kit: a => chips('w', 'kit', KIT, a.kit),
   diet: a => `<div class="group">${DIETS.map(([id, n]) => `<button class="row" data-a="set" data-s="w" data-k="diet" data-v="${id}" aria-pressed="${a.diet === id}"><span class="grow">${nm(n)}</span>${radio(a.diet === id)}</button>`).join('')}</div>
     <h2 class="sh">${t('cuisines')}</h2>${chips('w', 'cuisines', CUISINES, a.cuisines)}`,
-  vibe: a => chips('w', 'vibes', VIBES, a.vibes),
+  vibe: a => `${chips('w', 'vibes', VIBES, a.vibes)}
+    <h2 class="sh">${t('explore_q')}</h2>
+    <div class="group">${[0, 1, 2].map(k => `<button class="row" data-a="set" data-s="w" data-k="explore" data-v="${k}" data-num-v="1" aria-pressed="${a.explore === k}"><span class="grow">${t('ex' + k)}<small>${t('ex_d' + k)}</small></span>${radio(a.explore === k)}</button>`).join('')}</div>`,
   target: a => `<div class="group">${switchRow('w', 'target.on', t('targetOn'), '', a.target.on)}</div>
     ${a.target.on ? `<div class="chips">${Object.keys(PRESETS).map(k => `<button class="chip" data-a="preset" data-v="${k}">${t(k)}</button>`).join('')}</div>
     <div class="group">
@@ -265,8 +392,8 @@ const STEP = {
       <label class="row"><span class="grow">${t('protDay')}</span><input class="num" type="number" inputmode="numeric" data-in="num" data-s="w" data-k="target.p" value="${a.target.p}"></label>
     </div>` : ''}`,
   allergies: a => chips('w', 'allergies', ALLERGENS, a.allergies),
-  dislikes: a => `${search('dislikes')}<div id="pick">${dislikePick(a)}</div>`,
-  pantry: () => `<p class="label">${t('inPantry', { n: pantryCount() })}</p>${search('pantry')}<div id="pick">${pantryPick()}</div>`,
+  dislikes: a => `${search()}${dislikePick(a)}`,
+  pantry: () => `<p class="label">${t('inPantry', { n: pantryCount() })}</p>${search()}${pantryPick()}`,
   budget: a => `<div class="budget">
       <button class="icon-btn lg" data-a="inc" data-s="w" data-k="budget" data-d="-5" data-min="10" data-max="2000" aria-label="−">${I.minus}</button>
       <label class="bigin"><input type="number" inputmode="decimal" data-in="num" data-s="w" data-k="budget" value="${a.budget}" aria-label="${t('budget')}"><span>€</span></label>
@@ -283,7 +410,7 @@ function summary(s, a) {
     case 'days': return a.prep ? `Meal prep · ${[...a.cookDays].sort().map(k => wd[k]).join(' ')}` : t('noPrep');
     case 'kit': return labels(KIT, a.kit);
     case 'diet': return [label(DIETS, a.diet), ...a.cuisines.map(c => label(CUISINES, c))].join(', ');
-    case 'vibe': return labels(VIBES, a.vibes);
+    case 'vibe': return [labels(VIBES, a.vibes), t('ex' + (a.explore ?? 1))].join(' · ');
     case 'target': return a.target.on ? `${num(a.target.kcal)} kcal · ${a.target.p} g` : t('none');
     case 'allergies': return labels(ALLERGENS, a.allergies);
     case 'dislikes': return a.dislikes.map(id => nm(ING[id].n)).join(', ') || t('none');
@@ -300,11 +427,11 @@ function wizard() {
   const foot = step === 'recap'
     ? `<button class="btn" data-a="generate">${t('generate')}</button><button class="btn ghost" data-a="wnext">${t('reviewAll')}</button>`
     : `<button class="btn" data-a="${last && !w.one ? 'generate' : 'wnext'}">${w.one ? t('done') : last ? t('generate') : t('continue')}</button>`;
-  return `<div class="wiz">
+  return `<div class="wiz" data-key="wiz">
     <header class="wiz-top"><button class="icon-btn" data-a="wback" aria-label="${t('back')}">${I.chevL}</button>
-      <div class="dots">${STEPS.map((_, k) => `<i class="${k < prog ? 'on' : ''}"></i>`).join('')}</div>
+      <div class="dots" style="--p:${prog / STEPS.length}"><i></i></div>
       <span class="label tab count">${prog ? `${prog}/${STEPS.length}` : ''}</span></header>
-    <main class="wiz-body${ui.anim ? ' enter' : ''}"><div><h1 class="lt">${t('q_' + step)}</h1>${hint ? `<p class="sub">${hint}</p>` : ''}</div>${STEP[step](w.a)}</main>
+    <main class="wiz-body ${ui.dir < 0 ? 'back' : ''}" data-key="step-${step}"><div><h1 class="lt">${t('q_' + step)}</h1>${hint ? `<p class="sub">${hint}</p>` : ''}</div>${STEP[step](w.a)}</main>
     <footer class="wiz-foot">${foot}</footer></div>`;
 }
 
@@ -312,20 +439,22 @@ function openWizard(r) {
   const a = structuredClone({ ...DEFAULTS, ...(r.a || S.profile) });
   Object.assign(a, { days: r.days, budget: r.budget });
   ui.wiz = { run: r.id, a, i: 0, steps: S.used ? ['recap', ...STEPS] : STEPS, one: false };
+  ui.dir = 1;
 }
 
 function generate() {
   const w = ui.wiz, a = w.a, r = S.runs.find(x => x.id === w.run);
   if (!a.meals.length) return toast(t('needMeal'));
   Object.assign(r, { a, days: a.days, budget: a.budget, snap: { ...S.pantry }, checked: {}, done: {} });
-  const res = P.buildPlan(a, r.start, r.snap);
+  const res = P.buildPlan(taste(a), r.start, r.snap);
   r.slots = res.slots;
   r.missing = res.missing;
   r.list = P.shopping(r.slots, a, r.snap);
+  S.recent = uniq([...r.slots.map(s => s.r), ...S.recent]).slice(0, 60);
   S.profile = structuredClone(a);
   S.used = true;
   save();
-  Object.assign(ui, { wiz: null, run: r.id, tab: 'plan', seg: 'days', anim: true, q: '' });
+  Object.assign(ui, { wiz: null, run: r.id, tab: 'plan', seg: 'days', q: '' });
   top();
 }
 
@@ -348,8 +477,8 @@ const SHEETS = {
   setup: () => {
     const st = ui.setup;
     return `<h1 class="lt sm">${t('planMonth')}</h1>
-    <div><h2 class="sh">${t('whichMonth')}</h2><div class="seg">${['this', 'next'].map(v => `<button class="${st.when === v ? 'on' : ''}" data-a="setupWhen" data-v="${v}">${t(v + 'Month')}</button>`).join('')}</div></div>
-    <div><h2 class="sh">${t('howMany')}</h2><div class="seg">${[1, 2, 3].map(v => `<button class="${st.count === v ? 'on' : ''}" data-a="setupCount" data-v="${v}">${v}</button>`).join('')}</div></div>
+    <div><h2 class="sh">${t('whichMonth')}</h2>${seg('when', [['this', t('thisMonth')], ['next', t('nextMonth')]], st.when, 'setupWhen')}</div>
+    <div><h2 class="sh">${t('howMany')}</h2>${seg('count', [['1', '1'], ['2', '2'], ['3', '3']], String(st.count), 'setupCount')}</div>
     ${st.runs.map((x, k) => `<div><h2 class="sh">${t('run', { n: k + 1 })}<span>${t('daysN', { n: x.days })}</span></h2><div class="group">
       <label class="row"><span class="grow">${day(x.start)}</span><input class="num date" type="date" data-in="date" data-k="runs.${k}.start" value="${x.start}"></label>
       ${stepper('s', `runs.${k}.days`, t('runDays'), x.days, 2, 16)}
@@ -359,27 +488,56 @@ const SHEETS = {
     <button class="btn" data-a="setupSave">${t('save')}</button>`;
   },
   recipe: () => {
-    const sh = ui.sheet, x = R[sh.id], n = sh.servings, sc = sh.scale || 1, li = S.lang === 'fr' ? 0 : 1;
-    return `<div><h1 class="lt sm">${nm(x.n)}</h1><p class="sub">${t('min', { n: x.t })} · ${t('keeps', { n: x.fd })}</p></div>
+    const sh = ui.sheet, x = R[sh.id], n = sh.servings || 2, sc = sh.scale || 1, fr = S.lang === 'fr';
+    const steps = x.s[fr ? 0 : 1] ?? x.s[1];
+    const loved = S.taste.love.includes(x.id), noped = S.taste.nope.includes(x.id);
+    const meta = [x.c && country(x.c), t('min', { n: x.t }), x.df !== undefined && t('diff' + x.df), t('keeps', { n: x.fd })].filter(Boolean).join(' · ');
+    return `${x.ph ? `<figure class="hero-ph">${photo(x)}<figcaption>${t('credit', { a: esc(x.cr || '') })}</figcaption></figure>` : ''}
+    <div class="rhead"><h1 class="lt sm">${esc(nm(x.n))}</h1>${x.nn && x.nn !== nm(x.n) ? `<p class="native">${esc(x.nn)}</p>` : ''}<p class="sub">${meta}</p></div>
+    ${x.sm ? `<p class="lede">${esc(nm(x.sm))}</p>` : ''}
+    <div class="duo">
+      <button class="btn ghost love ${loved ? 'on' : ''}" data-a="love" aria-pressed="${loved}">${I.heart}${loved ? t('loved') : t('love')}</button>
+      <button class="btn ghost nope ${noped ? 'on' : ''}" data-a="nope" aria-pressed="${noped}">${I.ban}${noped ? t('noped') : t('nope')}</button>
+    </div>
     <div class="macros">${[['kcal', x.k[0], ''], [t('prot'), x.k[1], 'g'], [t('carbs'), x.k[2], 'g'], [t('fat'), x.k[3], 'g']]
       .map(([l, v, u]) => `<div><b class="tab">${num(v * sc)}${u ? ' ' + u : ''}</b><small>${l}</small></div>`).join('')}</div>
     <p class="label center">${t('perServingCap')}</p>
     <h2 class="sh">${t('ingredients')}<span>${t('servingsN', { n: num(n, 1) })}</span></h2>
-    <div class="group">${x.i.map(([id, q]) => `<div class="row"><span class="grow">${nm(ING[id].n)}</span><span class="label tab">${amount(id, q * sc * n)}</span></div>`).join('')}</div>
+    <div class="group">${x.i.map(([id, q]) => `<div class="row"><span class="grow">${esc(nm(ING[id].n))}</span><span class="label tab">${amount(id, q * sc * n)}</span></div>`).join('')}</div>
+    <p class="foot">${t('basics')}</p>
     <h2 class="sh">${t('steps')}</h2>
-    <ol class="steps">${x.s[li].split('|').map(s => `<li>${s}</li>`).join('')}</ol>
-    ${sh.slot !== undefined ? `<button class="btn ghost" data-a="swap">${I.swap}${t('swap')}</button>` : ''}`;
+    ${fr && !x.s[0] ? `<p class="note">${t('english')}</p>` : ''}
+    <ol class="steps">${steps.split('|').map(s => `<li>${esc(s)}</li>`).join('')}</ol>
+    ${sh.slot !== undefined ? `<button class="btn ghost" data-a="swap">${I.swap}${t('swap')}</button>` : ''}
+    ${x.c ? `<p class="foot">${t('source')}</p>` : ''}`;
   },
-  settings: () => `<h1 class="lt sm">${t('settings')}</h1>
-    <div><h2 class="sh">${t('language')}</h2><div class="seg">${[['fr', 'Français'], ['en', 'English']].map(([l, n]) => `<button class="${S.lang === l ? 'on' : ''}" data-a="lang" data-v="${l}">${n}</button>`).join('')}</div></div>
+  settings: () => {
+    const th = S.theme;
+    const topCu = Object.entries(S.taste.cu).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c]) => label(CUISINES, c)).join(', ');
+    return `<h1 class="lt sm">${t('settings')}</h1>
+    <div><h2 class="sh">${t('appearance')}</h2>
+      <div class="themes">${TH.THEMES.map(n => `<button class="theme-tile t-${n} ${th.name === n ? 'on' : ''}" data-a="theme" data-v="${n}" aria-pressed="${th.name === n}"><span class="tt-prev"><i></i><i></i></span><small>${t('th_' + n)}</small></button>`).join('')}</div></div>
+    <div><h2 class="sh">${t('accent')}</h2>
+      <div class="swatches">${Object.entries(TH.ACCENTS).map(([k, hex]) => `<button class="sw-dot ${th.accent === k ? 'on' : ''}" style="--c:${hex}" data-a="accent" data-v="${k}" aria-label="${k}" aria-pressed="${th.accent === k}"></button>`).join('')}</div></div>
+    <div class="group">${switchRow('t', 'calm', t('calm'), '', th.calm)}</div>
+    <div><h2 class="sh">${t('language')}</h2>${seg('lang', [['fr', 'Français'], ['en', 'English']], S.lang, 'lang')}</div>
+    <div><h2 class="sh">${t('learned')}</h2><div class="group">
+      <div class="row"><span class="grow">${t('learnedD', { a: S.taste.love.length, b: S.taste.nope.length })}<small>${topCu || t('learnedHow')}</small></span></div>
+      ${S.taste.love.length || S.taste.nope.length ? `<button class="row danger" data-a="forget"><span class="grow">${t('forget')}</span></button>` : ''}</div></div>
     ${C.enabled ? `<div><h2 class="sh">${t('account')}</h2><div class="group">${ui.user
-      ? `<div class="row"><span class="grow">${ui.user.email}<small>${t('syncOn')}</small></span></div><button class="row danger" data-a="logout"><span class="grow">${t('logout')}</span></button>`
+      ? `<div class="row"><span class="grow">${esc(ui.user.email)}<small>${t('syncOn')}</small></span></div><button class="row danger" data-a="logout"><span class="grow">${t('logout')}</span></button>`
       : `<button class="row" data-a="login"><span class="grow">${t('signInSync')}<small>${t('localOnly')}</small></span>${I.chevR}</button>`}</div></div>` : ''}
     <div class="group"><button class="row" data-a="clearPantry"><span class="grow">${t('clearPantry')}</span></button><button class="row danger" data-a="reset"><span class="grow">${t('resetAll')}</span></button></div>
-    <p class="foot">${t('about')}</p><p class="foot">Prep Fiction ${VERSION}</p>`,
+    <p class="foot">${t('about')}</p><p class="foot">${t('creditsD')}</p><p class="foot">Prep Fiction ${VERSION}</p>`;
+  },
 };
 
-const openSheet = (type, data = {}) => { ui.sheet = { type, ...data }; ui.sheetAnim = true; };
+const openSheet = (type, data = {}) => { ui.sheet = { type, ...data, k: Date.now() }; };
+function closeSheet() {
+  if (!ui.sheet || ui.closing) return;
+  ui.closing = true;
+  setTimeout(() => { ui.sheet = null; ui.closing = false; render(); }, calm() ? 0 : 280);
+}
 
 // ---------- actions ----------
 function toast(msg) {
@@ -394,16 +552,21 @@ function addPantry(id, delta) {
   if (v > 0.01) S.pantry[id] = v; else delete S.pantry[id];
 }
 
+function applyTheme() { TH.apply(S.theme, S.theme.calm); }
+
 const A = {
-  tab: d => { Object.assign(ui, { tab: d.v, q: '', anim: true }); top(); },
-  set: d => setP(scope(d.s), d.k, d.num ? +d.v : d.v),
-  tog: d => { const arr = getP(scope(d.s), d.k), v = d.num ? +d.v : d.v, i = arr.indexOf(v); if (i < 0) arr.push(v); else arr.splice(i, 1); },
-  sw: d => { const o = scope(d.s); setP(o, d.k, !getP(o, d.k)); },
+  tab: d => { if (ui.tab !== d.v) { Object.assign(ui, { tab: d.v, q: '' }); top(); } },
+  set: d => setP(scope(d.s), d.k, d['numV'] ? +d.v : d.v),
+  tog: d => { const arr = getP(scope(d.s), d.k), v = d['numV'] ? +d.v : d.v, i = arr.indexOf(v); if (i < 0) arr.push(v); else arr.splice(i, 1); },
+  sw: d => {
+    if (d.s === 't') { S.theme.calm = !S.theme.calm; applyTheme(); save(); return; }
+    const o = scope(d.s); setP(o, d.k, !getP(o, d.k));
+  },
   inc: d => { const o = scope(d.s); setP(o, d.k, Math.min(+d.max, Math.max(+d.min, getP(o, d.k) + +d.d))); },
   preset: d => Object.assign(ui.wiz.a.target, PRESETS[d.v]),
-  wnext: () => { const w = ui.wiz; if (w.one) { w.i = 0; w.one = false; } else w.i++; Object.assign(ui, { anim: true, q: '' }); top(); },
-  wback: () => { const w = ui.wiz; if (w.one) { w.i = 0; w.one = false; } else if (w.i === 0) ui.wiz = null; else w.i--; Object.assign(ui, { anim: true, q: '' }); top(); },
-  wgo: d => { Object.assign(ui.wiz, { i: ui.wiz.steps.indexOf(d.v), one: true }); ui.anim = true; top(); },
+  wnext: () => { const w = ui.wiz; if (w.one) { w.i = 0; w.one = false; } else w.i++; Object.assign(ui, { dir: 1, q: '' }); top(); },
+  wback: () => { const w = ui.wiz; if (w.one) { w.i = 0; w.one = false; } else if (w.i === 0) ui.wiz = null; else w.i--; Object.assign(ui, { dir: -1, q: '' }); top(); },
+  wgo: d => { Object.assign(ui.wiz, { i: ui.wiz.steps.indexOf(d.v), one: true }); ui.dir = 1; top(); },
   generate,
   setup: () => { ui.setup = { when: 'this', count: 3 }; ui.setup.runs = planRuns('this', 3); openSheet('setup'); },
   setupWhen: d => { ui.setup.when = d.v; ui.setup.runs = planRuns(d.v, ui.setup.count); },
@@ -412,27 +575,47 @@ const A = {
     if (S.runs.some(r => r.slots) && !confirm(t('replaceConfirm'))) return;
     const id = Date.now().toString(36);
     S.runs = ui.setup.runs.map((x, k) => ({ id: id + k, n: k + 1, ...x }));
-    ui.sheet = null;
+    closeSheet();
     save();
   },
   openRun: d => {
     const r = S.runs.find(x => x.id === d.id);
     if (r.slots) Object.assign(ui, { run: r.id, tab: 'plan' }); else openWizard(r);
-    ui.anim = true;
     top();
   },
-  pickRun: d => { ui.run = d.id; },
+  pickRun: d => { ui.run = d.v; },
   seg: d => { ui[d.k] = d.v; },
-  slot: d => { const r = curRun(), s = r.slots[+d.i]; openSheet('recipe', { id: s.r, servings: s.len * P.people(r.a), scale: s.scale, slot: +d.i }); },
+  slot: d => {
+    if (d.run) ui.run = d.run;
+    const r = curRun(), s = r.slots[+d.i];
+    openSheet('recipe', { id: s.r, servings: s.len * P.people(r.a), scale: s.scale, slot: +d.i });
+  },
   frec: d => openSheet('recipe', { id: d.id, servings: +d.n, scale: 1 }),
+  rec: d => openSheet('recipe', { id: d.id, servings: P.people(S.profile), scale: 1 }),
   swap: () => {
     const r = curRun(), i = ui.sheet.slot;
-    if (!P.swap(r.slots, i, r.a, r.snap)) return;
+    if (!P.swap(r.slots, i, taste(r.a), r.snap)) return;
     r.list = P.shopping(r.slots, r.a, r.snap);
     Object.keys(r.checked).forEach(id => { if (!r.list.items.some(x => x.id === id && x.packs)) delete r.checked[id]; });
-    Object.assign(ui.sheet, { id: r.slots[i].r, scale: r.slots[i].scale });
+    Object.assign(ui.sheet, { id: r.slots[i].r, scale: r.slots[i].scale, k: Date.now() });
     save();
   },
+  love: () => {
+    const id = ui.sheet.id, cu = R[id].cu, L = S.taste.love, on = !L.includes(id);
+    S.taste.love = on ? [...L, id] : L.filter(x => x !== id);
+    S.taste.nope = S.taste.nope.filter(x => x !== id);
+    if (cu) S.taste.cu[cu] = Math.max(0, (S.taste.cu[cu] || 0) + (on ? 1 : -1));
+    if (on) toast(t('learnLove'));
+    save();
+  },
+  nope: () => {
+    const id = ui.sheet.id, on = !S.taste.nope.includes(id);
+    S.taste.nope = on ? [...S.taste.nope, id] : S.taste.nope.filter(x => x !== id);
+    S.taste.love = S.taste.love.filter(x => x !== id);
+    save();
+    if (on && ui.sheet.slot !== undefined) { A.swap(); toast(t('learnNope')); }
+  },
+  forget: () => { S.taste = { love: [], nope: [], cu: {} }; save(); },
   cooked: d => {
     const r = curRun(), c = +d.c, ppl = P.people(r.a), sign = r.done[c] ? 1 : -1;
     r.done[c] = !r.done[c];
@@ -446,8 +629,12 @@ const A = {
     save();
   },
   pan: d => { addPantry(d.id, +d.d * ING[d.id].p); ui.fridge.res = null; save(); },
-  fridgeGo: () => { const f = ui.fridge; f.res = P.fromFridge(S.pantry, S.profile, f.days, f.ppl, f.meals, f.miss); },
-  noShop: () => { Object.assign(ui, { tab: 'fridge', fseg: 'cook', anim: true }); top(); },
+  fridgeGo: () => { const f = ui.fridge; f.res = P.fromFridge(S.pantry, taste(S.profile), f.days, f.ppl, f.meals, f.miss); },
+  noShop: () => { Object.assign(ui, { tab: 'fridge', fseg: 'cook' }); top(); },
+  reg: d => { ui.reg = ui.reg === d.v ? '' : d.v; ui.elimit = 40; },
+  mine: () => { ui.mine = !ui.mine; ui.elimit = 40; },
+  more: () => { ui.elimit += 40; },
+  fact: () => { S.fact = (S.fact + 1) % FACTS.length; save(); },
   share: async () => {
     const r = curRun();
     const txt = [`Prep Fiction · ${t('run', { n: r.n })} · ${storeName(r.a)}`,
@@ -458,10 +645,12 @@ const A = {
     } catch { /* partage annulé */ }
   },
   settings: () => openSheet('settings'),
+  theme: d => { S.theme.name = d.v; applyTheme(); save(); },
+  accent: d => { S.theme.accent = d.v; applyTheme(); save(); },
   lang: d => { S.lang = d.v; save(); },
   clearPantry: () => { if (confirm(t('clearPantry') + ' ?')) { S.pantry = {}; save(); } },
-  reset: () => { if (confirm(t('resetConfirm'))) { localStorage.removeItem(KEY); S = fresh(); Object.assign(ui, { sheet: null, tab: 'month', anim: true }); } },
-  close: () => { ui.sheet = null; },
+  reset: () => { if (confirm(t('resetConfirm'))) { localStorage.removeItem(KEY); S = fresh(); applyTheme(); Object.assign(ui, { sheet: null, tab: 'month' }); } },
+  close: closeSheet,
   signIn: () => authDo(C.signIn),
   signUp: () => authDo(C.signUp),
   forgot: async () => {
@@ -474,7 +663,8 @@ const A = {
     await C.signOut();
     S = fresh();
     localStorage.setItem(KEY, JSON.stringify(S));
-    Object.assign(ui, { sheet: null, tab: 'month', wiz: null, anim: true });
+    applyTheme();
+    Object.assign(ui, { sheet: null, tab: 'month', wiz: null });
   },
 };
 
@@ -494,11 +684,10 @@ async function authDo(fn) {
   try { await fn(ui.em, document.getElementById('pw').value); ui.authErr = ''; } catch (e) { ui.authErr = authMsg(e); }
 }
 
-const splash = () => `<main class="screen auth"><div class="auth-head"><img src="icon.svg" alt="" width="72" height="72"></div></main>`;
-const viewAuth = () => `<main class="screen auth enter">
-  <div class="auth-head"><img src="icon.svg" alt="" width="72" height="72"><h1 class="lt">Prep Fiction</h1><p class="sub">${t('authPitch')}</p></div>
+const viewAuth = () => `<main class="screen auth" data-key="auth">
+  <div class="auth-head"><img src="icon.svg" alt="" width="84" height="84"><h1 class="lt">Prep Fiction</h1><p class="sub">${t('authPitch')}</p></div>
   <div class="group">
-    <label class="row"><input id="em" type="email" autocomplete="email" inputmode="email" placeholder="${t('email')}" value="${ui.em}" aria-label="${t('email')}"></label>
+    <label class="row"><input id="em" type="email" autocomplete="email" inputmode="email" placeholder="${t('email')}" value="${esc(ui.em)}" aria-label="${t('email')}"></label>
     <label class="row"><input id="pw" type="password" autocomplete="current-password" placeholder="${t('password')}" aria-label="${t('password')}"></label>
   </div>
   ${ui.authErr ? `<p class="note warn">${ui.authErr}</p>` : ''}
@@ -509,67 +698,101 @@ const viewAuth = () => `<main class="screen auth enter">
 </main>`;
 
 // ---------- rendu ----------
-const VIEWS = { month: viewMonth, plan: viewPlan, list: viewList, fridge: viewFridge };
-const TABS = [['month', 'calendar'], ['plan', 'utensils'], ['list', 'list'], ['fridge', 'fridge']];
+const VIEWS = { month: viewMonth, plan: viewPlan, list: viewList, explore: viewExplore, fridge: viewFridge };
+const TABS = [['month', 'calendar'], ['plan', 'utensils'], ['list', 'list'], ['explore', 'globe'], ['fridge', 'fridge']];
+const appEl = document.getElementById('app'), sheetEl = document.getElementById('sheet');
 
 function renderToast() {
   const el = document.getElementById('toast');
-  el.textContent = ui.toast;
+  if (ui.toast) el.textContent = ui.toast;
   el.classList.toggle('on', !!ui.toast);
 }
 
 function render() {
   document.documentElement.lang = S.lang;
-  if (ui.auth === 'loading' || (ui.auth === 'out' && !S.guest)) {
-    document.getElementById('app').innerHTML = ui.auth === 'loading' ? splash() : viewAuth();
-    document.getElementById('sheet').innerHTML = '';
-    document.body.classList.remove('locked');
-    renderToast();
-    return;
+  let html;
+  if (ui.auth === 'loading') html = '<main class="screen auth" data-key="loading"></main>';
+  else if (ui.auth === 'out' && !S.guest) html = viewAuth();
+  else if (ui.wiz) html = wizard();
+  else {
+    const ti = TABS.findIndex(x => x[0] === ui.tab);
+    html = `<main class="screen" data-key="tab-${ui.tab}">${VIEWS[ui.tab]()}</main>
+      <nav class="tabbar" style="--i:${ti};--n:${TABS.length}"><span class="pill"></span>${TABS.map(([id, ic]) => `<button data-a="tab" data-v="${id}" class="${ui.tab === id ? 'on' : ''}" ${ui.tab === id ? 'aria-current="page"' : ''}>${I[ic]}<span>${t('tab_' + id)}</span></button>`).join('')}</nav>`;
   }
-  document.getElementById('app').innerHTML = ui.wiz ? wizard()
-    : `<main class="screen${ui.anim ? ' enter' : ''}">${VIEWS[ui.tab]()}</main>
-      <nav class="tabbar">${TABS.map(([id, ic]) => `<button data-a="tab" data-v="${id}" class="${ui.tab === id ? 'on' : ''}" ${ui.tab === id ? 'aria-current="page"' : ''}>${I[ic]}<span>${t('tab_' + id)}</span></button>`).join('')}</nav>`;
-  document.getElementById('sheet').innerHTML = ui.sheet
-    ? `<div class="backdrop${ui.sheetAnim ? ' in' : ''}" data-a="close"></div>
-      <section class="panel${ui.sheetAnim ? ' up' : ''}" role="dialog" aria-modal="true">
+  morph(appEl, html);
+  const sh = ui.sheet && ui.auth !== 'loading' && !(ui.auth === 'out' && !S.guest);
+  morph(sheetEl, sh ? `<div class="backdrop ${ui.closing ? 'out' : ''}" data-a="close" data-key="bd-${ui.sheet.type}"></div>
+      <section class="panel ${ui.closing ? 'out' : ''}" role="dialog" aria-modal="true" data-key="sh-${ui.sheet.type}-${ui.sheet.k}">
         <header class="sheet-top"><span class="grab"></span><button class="icon-btn" data-a="close" aria-label="${t('close')}">${I.x}</button></header>
-        ${SHEETS[ui.sheet.type]()}</section>` : '';
-  document.body.classList.toggle('locked', !!ui.sheet);
-  ui.anim = false;
-  ui.sheetAnim = false;
+        ${SHEETS[ui.sheet.type]()}</section>` : '');
+  document.body.classList.toggle('locked', !!sh);
+  countUp();
   renderToast();
 }
 
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-a]');
   if (!el || el.disabled || !A[el.dataset.a]) return;
+  if (navigator.vibrate) navigator.vibrate(6);
   await A[el.dataset.a](el.dataset, el);
   render();
 });
 
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && ui.sheet) { closeSheet(); render(); }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role="button"][data-a]')) { e.preventDefault(); e.target.click(); }
+});
+
 document.addEventListener('input', e => {
   const el = e.target, kind = el.dataset.in;
-  if (kind === 'q') {
-    ui.q = el.value;
-    const pick = document.getElementById('pick');
-    if (pick) pick.innerHTML = el.dataset.r === 'pantry' ? pantryPick() : dislikePick(ui.wiz.a);
-  } else if (kind === 'num') {
+  if (kind === 'q') { ui.q = el.value; ui.elimit = 40; render(); }
+  else if (kind === 'num') {
     const v = parseFloat(el.value);
     if (!isNaN(v) && v >= 0) setP(scope(el.dataset.s), el.dataset.k, v);
     const l = document.getElementById('live');
     if (l) l.textContent = ui.wiz ? live(ui.wiz.a) : t('totalBudget', { x: money(sum(ui.setup.runs, x => x.budget)) });
   } else if (kind === 'date' && el.value) {
     setP(ui.setup, el.dataset.k, el.value);
+    render();
   }
 });
 
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && ui.sheet) { ui.sheet = null; render(); } });
+// Glisser la feuille vers le bas pour la fermer (depuis la poignée)
+let drag = null;
+sheetEl.addEventListener('pointerdown', e => {
+  const head = e.target.closest('.sheet-top');
+  if (!head || e.target.closest('button')) return;
+  drag = { y: e.clientY, p: head.parentElement, dy: 0 };
+  drag.p.classList.add('dragging');
+  head.setPointerCapture(e.pointerId);
+});
+sheetEl.addEventListener('pointermove', e => {
+  if (!drag) return;
+  drag.dy = Math.max(0, e.clientY - drag.y);
+  drag.p.style.transform = `translateY(${drag.dy}px)`;
+});
+const endDrag = () => {
+  if (!drag) return;
+  const { p, dy } = drag;
+  drag = null;
+  p.classList.remove('dragging');
+  p.style.transform = '';
+  if (dy > 100) { closeSheet(); render(); }
+};
+sheetEl.addEventListener('pointerup', endDrag);
+sheetEl.addEventListener('pointercancel', endDrag);
 
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+applyTheme();
 render();
+splash({
+  bg: TH.bgOf(S.theme), accent: TH.hex2rgb(TH.ACCENTS[S.theme.accent] || TH.ACCENTS.pulp), dark: TH.isDark(S.theme),
+  word: 'Prep Fiction', tagline: t('tagline'), calm: calm(),
+});
 C.init({
-  user: u => { ui.user = u ? { email: u.email } : null; ui.auth = u ? 'in' : 'out'; ui.anim = true; render(); },
-  data: d => { S = { ...fresh(), ...d }; localStorage.setItem(KEY, JSON.stringify(S)); render(); },
+  user: u => { ui.user = u ? { email: u.email } : null; ui.auth = u ? 'in' : 'out'; render(); },
+  data: d => { S = { ...fresh(), ...d }; localStorage.setItem(KEY, JSON.stringify(S)); applyTheme(); render(); },
   empty: () => C.push(S),
 }).catch(e => { console.error(e); ui.auth = 'local'; render(); });

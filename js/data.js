@@ -1,6 +1,8 @@
 // Toutes les données de l'appli. Prix = estimations moyennes France 2026, pas des relevés en direct.
 // Ingrédient : n [fr, en], a rayon, u unité (g | ml | pc), p taille du paquet, c prix du paquet (€ prix moyen),
 // k nature (meat | fish | dairy | egg | bee | ''), al allergènes.
+// + recettes du monde (js/world.js, généré par tools/build_world.py, CC BY-SA 4.0 UniTools).
+import { CATALOG, WORLD_ING, WORLD } from './world.js';
 
 export const STORES = [
   { id: 'leclerc', name: 'E.Leclerc', idx: 0.92 },
@@ -27,6 +29,7 @@ export const AISLES = [
   ['dry', ['Épicerie', 'Pantry']],
   ['frozen', ['Surgelés', 'Frozen']],
   ['bakery', ['Boulangerie', 'Bakery']],
+  ['world', ['Épicerie du monde', 'World foods']],
 ];
 
 export const ING = {
@@ -205,8 +208,11 @@ export const DIETS = [
   ['pesc', ['Pescétarien', 'Pescatarian']], ['keto', ['Keto', 'Keto']],
 ];
 export const CUISINES = [
-  ['med', ['Méditerranéen', 'Mediterranean']], ['mex', ['Mexicain', 'Mexican']], ['asian', ['Asiatique', 'Asian']],
-  ['ind', ['Indien', 'Indian']], ['it', ['Italien', 'Italian']], ['fr', ['Français', 'French']],
+  ['fr', ['France et voisins', 'France and neighbours']], ['it', ['Italie', 'Italy']], ['med', ['Méditerranée', 'Mediterranean']],
+  ['eu', ['Europe de l’Ouest', 'Western Europe']], ['nordic', ['Nordique', 'Nordic']], ['easteu', ['Europe de l’Est et Caucase', 'Eastern Europe and Caucasus']],
+  ['mideast', ['Moyen-Orient', 'Middle East']], ['maghreb', ['Afrique du Nord', 'North Africa']], ['africa', ['Afrique subsaharienne', 'Sub-Saharan Africa']],
+  ['ind', ['Inde et Asie du Sud', 'India and South Asia']], ['asian', ['Asie de l’Est et du Sud-Est', 'East and Southeast Asia']], ['silk', ['Asie centrale', 'Central Asia']],
+  ['mex', ['Mexique', 'Mexico']], ['latam', ['Amérique latine et Caraïbes', 'Latin America and Caribbean']], ['us', ['Amérique du Nord et Océanie', 'North America and Oceania']],
 ];
 export const VIBES = [
   ['quick', ['Rapide et facile', 'Quick and easy']], ['onepan', ['One pan', 'One pan']], ['batch', ['Batch cooking', 'Batch cook']],
@@ -217,3 +223,7 @@ export const ALLERGENS = [
   ['nuts', ['Fruits à coque', 'Tree nuts']], ['fish', ['Poisson', 'Fish']], ['crust', ['Crustacés', 'Shellfish']],
   ['soy', ['Soja', 'Soy']], ['sesame', ['Sésame', 'Sesame']],
 ];
+
+// Catalogue étendu + 461 recettes du monde (ids préfixés "w-" pour ne pas croiser les recettes maison).
+Object.assign(ING, CATALOG, WORLD_ING);
+for (const w of WORLD) RECIPES.push({ ...w, id: 'w-' + w.id });
