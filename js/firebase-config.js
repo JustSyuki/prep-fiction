@@ -6,10 +6,10 @@
 // Ces valeurs ne sont pas secrètes : la sécurité vient de firestore.rules.
 // apiKey vide = MODE LOCAL : tout reste sur l'appareil, pas d'écran de compte. Pratique pour tester un fork.
 export default {
-  apiKey: '',
-  authDomain: '',
-  projectId: '',
-  storageBucket: '',
-  messagingSenderId: '',
-  appId: '',
+  apiKey: 'AIzaSyCGRV7cttuywbs_Pf2qCCxu4xJ9BCgZX90',
+  authDomain: 'prep-fiction.firebaseapp.com',
+  projectId: 'prep-fiction',
+  storageBucket: 'prep-fiction.firebasestorage.app',
+  messagingSenderId: '589738986972',
+  appId: '1:589738986972:web:3296c2fbc001c8caed9319',
 };
