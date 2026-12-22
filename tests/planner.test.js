@@ -9,7 +9,10 @@ const log = typeof console !== 'undefined' ? console.log : print;
 const R = Object.fromEntries(RECIPES.map(r => [r.id, r]));
 for (const r of RECIPES) for (const [id] of r.i) assert.ok(ING[id], `${r.id} : ingrédient inconnu ${id}`);
 assert.ok(RECIPES.length >= 1000, `banque : ${RECIPES.length} recettes (minimum 1000)`);
-assert.ok(RECIPES.filter(r => r.sr && r.at).length >= 500, 'recettes de la banque ouverte avec crédit');
+const bank = RECIPES.filter(r => r.sr);
+assert.ok(bank.length >= 500 && bank.every(r => r.at), 'recettes de la banque ouverte avec crédit');
+assert.ok(bank.every(r => r.s[0]), 'recettes importées traduites en français');
+assert.ok(bank.every(r => r.i.every(([id]) => !id.startsWith('other'))), 'pas d’ingrédients génériques');
 
 const base = {
   store: 'leclerc', kids: 0, who: ['a'], eaters: { a: { name: 'Alex', kcal: 0, p: 0 } },
@@ -99,10 +102,21 @@ assert.ok(tight.total <= L1.total, `${tight.total} > ${L1.total}`);
 const auchanA = { ...base, store: 'auchan', meals: ['b', 'l', 'd'], budget: 80, eaters: { a: { name: 'Alex', kcal: 2300, p: 120 } } };
 const auchanSlots = P.buildPlan(auchanA, start).slots;
 const auchanShop = P.shopping(auchanSlots, auchanA, {});
-assert.ok(auchanShop.total <= 80 * 1.1, `Auchan 10 j objectif : ${auchanShop.total.toFixed(2)} € pour 80 €`);
+assert.ok(auchanShop.total <= 80, `Auchan 10 j objectif : ${auchanShop.total.toFixed(2)} € pour 80 €`);
 for (let d = 1; d < auchanA.days; d++) for (const m of auchanA.meals) {
   const prev = mealOf(auchanSlots, m, d - 1), cur = mealOf(auchanSlots, m, d);
   assert.ok(prev && cur && prev.r !== cur.r, `Auchan ${m} jour ${d} : ${cur && cur.r} deux jours de suite`);
+}
+{
+  const count = {};
+  for (const s of auchanSlots) count[s.r] = (count[s.r] || 0) + 1;
+  for (const [id, n] of Object.entries(count)) assert.ok(n <= 2, `Auchan : ${id} servi ${n} fois`);
+}
+// le même budget doit tenir dans d'autres enseignes (pas de réglage propre à Auchan)
+for (const store of ['leclerc', 'carrefour']) {
+  const o = { ...auchanA, store };
+  const s = P.shopping(P.buildPlan(o, start).slots, o, {});
+  assert.ok(s.total <= 80, `${store} 10 j objectif : ${s.total.toFixed(2)} € pour 80 €`);
 }
 for (let d = 0; d < auchanA.days; d++) {
   const meals = auchanA.meals.map(m => mealOf(auchanSlots, m, d)).filter(Boolean);

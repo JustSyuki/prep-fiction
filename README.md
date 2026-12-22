@@ -13,13 +13,13 @@
 - **Profils de mangeurs** : chaque personne a son prénom et son objectif calories/protéines ; à chaque course, tu coches seulement qui mange (pas obligé de nourrir tout le monde).
 - **Questionnaire par course** : magasin, qui mange, quels repas (p'tit déj, déjeuner, snack, dîner), jours de cuisine et *meal prep mode*, équipement, régime et cuisines, vibe, objectifs par mangeur, allergies, ce que vous n'aimez pas, ce que tu as déjà, budget.
 - **Plan** : les repas jour par jour, les sessions de cuisine, le prix par portion, les calories/protéines par mangeur et ce que tu économises. Si un objectif n'est pas atteignable, l'appli le dit.
-- **1 560 recettes** : 34 maison, 461 recettes du monde (UniTools) et 1 065 recettes de la banque ouverte (Open Recipe Corpus), dont 685 plats/soupes/salades, 322 snacks/desserts et 58 p'tits déj. En meal prep, chaque bloc alterne 2 à 4 recettes pour ne jamais remanger la même deux jours de suite ; le planificateur choisit d'abord les recettes simples et peu chères qui tiennent les objectifs, et ne propose jamais de changer de magasin.
+- **1 040 recettes** : 34 maison, 461 recettes du monde (UniTools) et 545 recettes de la banque ouverte (Open Recipe Corpus), dont 362 plats/soupes/salades, 151 snacks/desserts et 32 p'tits déj. Les recettes de la banque ouverte sont traduites en français (l'anglais reste disponible) et auditées : abats et animaux inhabituels, préparations de plusieurs jours, plats trop gras ou trop sucrés, ingrédients génériques ou sans quantité et titres sans leur ingrédient principal sont écartés. En meal prep, chaque bloc alterne 2 à 4 recettes (4 dès qu'un bloc dure 4 jours) pour ne jamais remanger la même deux jours de suite, et chaque recette est servie deux fois au plus ; le planificateur choisit les recettes simples et peu chères qui tiennent les objectifs, et ne propose jamais de changer de magasin.
 - **Liste de courses** rangée par rayon, à cocher et à partager.
 - **Placard automatique** : ce que tu coches entre dans le placard, ce que tu cuisines en sort. Plus besoin de se demander au magasin ce qu'il reste à la maison.
 - **Sans courses** : un meal prep de 1 à 7 jours avec seulement ce que tu as.
 - Français et anglais, thème clair et sombre, installable sur iPhone et Android (PWA).
 
-> Les prix sont des **estimations** : un prix moyen par produit multiplié par un indice par enseigne. Ce ne sont pas des relevés en direct. Les valeurs nutritionnelles sont approximatives ; celles des recettes de la banque ouverte sont estimées à partir des ingrédients. Les recettes de la banque ouverte sont traduites automatiquement depuis l'anglais.
+> Les prix sont des **estimations** : un prix moyen par produit multiplié par un indice par enseigne. Ce ne sont pas des relevés en direct. Les valeurs nutritionnelles sont approximatives ; celles des recettes de la banque ouverte sont estimées à partir des ingrédients (huile de friture comptée à 10 % d'absorption, farine, sucre et huile achetés comme le reste). Les recettes de la banque ouverte sont traduites automatiquement depuis l'anglais.
 
 ## Essayer en local
 
@@ -52,7 +52,7 @@ Chaque `git push` redéploie le site automatiquement.
 |---|---|
 | [`js/data.js`](js/data.js) | Enseignes et indices de prix, ingrédients (taille et prix du paquet), recettes |
 | [`js/world.js`](js/world.js) | 461 recettes du monde (généré par `tools/build_world.py`, UniTools, CC BY-SA 4.0) |
-| [`js/bank.js`](js/bank.js) | 1 065 recettes de la banque ouverte (généré par `tools/build_orc.py`, Open Recipe Corpus, CC BY-SA 4.0) |
+| [`js/bank.js`](js/bank.js) | 545 recettes de la banque ouverte, traduites et auditées (généré par `tools/build_orc.py`, Open Recipe Corpus, CC BY-SA 4.0) |
 | [`js/planner.js`](js/planner.js) | Choix des recettes, sessions de cuisine, respect du budget, liste, économies |
 | [`js/app.js`](js/app.js) | Écrans et interactions |
 | [`js/i18n.js`](js/i18n.js) | Tous les textes FR/EN |
@@ -64,7 +64,7 @@ Chaque `git push` redéploie le site automatiquement.
 
 **Tests** : `node tests/planner.test.js` (Node 18+).
 
-**Régénérer les banques** : `python3 tools/build_world.py` (recettes UniTools) et `python3 tools/build_orc.py` (Open Recipe Corpus, télécharge le corpus dans `tools/raw/`).
+**Régénérer les banques** : `python3 tools/build_world.py` (recettes UniTools) et `python3 tools/build_orc.py` (Open Recipe Corpus, télécharge le corpus dans `tools/raw/`, filtre et traduit ; le cache de traduction `tools/raw/orc-fr.json` est réutilisé, sinon le script appelle le service gratuit de Google sans clé — connexion nécessaire la première fois).
 
 ## Crédits
 

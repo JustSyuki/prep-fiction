@@ -80,8 +80,9 @@ function mealTarget(a, meal, target) {
 function scaleFor(r, meal, a, target) {
   const want = mealTarget(a, meal, target);
   if (!want) return 1;
-  // La portion suit les calories du repas, dans la limite de 0,7 à 1,6 portion.
-  return Math.round(Math.min(1.6, Math.max(0.7, want.kcal / r.k[0])) * 20) / 20;
+  // La portion suit les calories du repas, dans la limite de 0,5 à 2,5 portions
+  // (un plat léger peut doubler, un plat très dense peut être réduit).
+  return Math.round(Math.min(2.5, Math.max(0.5, want.kcal / r.k[0])) * 20) / 20;
 }
 
 export const scalesFor = (r, meal, a) =>
@@ -133,9 +134,9 @@ export function chunks(a, start) {
         const size = Math.ceil(len / Math.ceil(len / 2));
         for (let f = c; f <= end; f += size) out.push({ meal, cook: c, from: f, len: Math.min(size, end - f + 1), step: 1 });
       } else {
-        // meal prep : 2 à 4 recettes en alternance dans le bloc (3, ou 4 pour un bloc de 8 jours et plus),
+        // meal prep : 2 à 4 recettes en alternance dans le bloc (4 dès qu'un bloc dure 4 jours ou plus),
         // jamais deux jours de suite la même et jamais la même toute la semaine
-        const k = len >= 8 ? 4 : Math.min(3, len);
+        const k = len === 4 || len >= 8 ? 4 : Math.min(3, len);
         for (let j = 0; j < k; j++) {
           const n = Math.ceil((len - j) / k);
           if (n > 0) out.push({ meal, cook: c, from: c + j, len: n, step: k });
@@ -195,7 +196,7 @@ function pick(s, a, ctx, exclude = []) {
     if ((a.cuisines || []).includes(r.cu)) v += 3;
     v += r.i.filter(([id]) => ctx.bought.has(id)).length * 1.2; // ingrédients partagés = moins de paquets
     v += r.i.filter(([id]) => (ctx.pantry[id] || 0) > 0).length * 2; // utilise le placard
-    v -= servingCost(r, idx) * (a.budget ? 2.6 : 1.2);
+    v -= servingCost(r, idx) * (ctx.costW ?? (a.budget ? 2.6 : 1.2));
     v -= (ctx.used[r.id] || 0) * 6;
     v -= (mealUse[r.id] || 0) * 4;
     if (ctx.last[s.meal] === r.id) v -= 8;
@@ -204,7 +205,7 @@ function pick(s, a, ctx, exclude = []) {
       // un produit pas encore acheté = un paquet entier à payer
       let packs = 0;
       for (const [id] of r.i) if (!ctx.bought.has(id) && !((ctx.pantry[id] || 0) > 0)) packs += ING[id].c;
-      v -= packs * idx * 0.9;
+      v -= packs * idx * (ctx.packW ?? 0.9);
     }
     if (targets.length) v += targets.reduce((x, t) => x + macroFit(r, s.meal, a, t), 0) / targets.length; // calories et protéines : exigeant
     // ce que l'appli a appris de toi
@@ -244,9 +245,11 @@ function dailyOk(slots, a) {
 export function buildPlan(a, start, pantry = {}) {
   const list = chunks(a, start);
   const hasTargets = targetsOf(a).length > 0;
-  const attempt = cap => {
+  const attempt = (cap, opts = {}) => {
     const ctx = ctxOf([], pantry);
     ctx.cap = cap || 0;
+    ctx.costW = opts.costW;
+    ctx.packW = opts.packW;
     const slots = [];
     const missing = new Set();
     for (const c of list) {
@@ -263,11 +266,12 @@ export function buildPlan(a, start, pantry = {}) {
   };
   let best = attempt(0);
   if (!a.budget || best.total <= a.budget + 0.005) return { slots: best.slots, missing: best.missing };
-  // Encore au-dessus du budget : réessayer en ne prenant que des recettes sous un plafond par portion.
+  // Encore au-dessus du budget : essayer un départ plus économe, puis des plafonds par portion.
   const servings = Math.max(1, a.days * MEALS.filter(m => a.meals.includes(m)).length * people(a));
   const per = a.budget / servings;
-  for (const factor of [0.9, 0.75, 0.6, 0.45, 0.33]) {
-    const alt = attempt(per * factor);
+  const tries = [[0, { costW: 8, packW: 2 }], ...([0.9, 0.75, 0.6, 0.45, 0.33].map(f => [per * f, {}]))];
+  for (const [cap, opts] of tries) {
+    const alt = attempt(cap, opts);
     const better = alt.okT !== best.okT ? alt.okT : alt.total < best.total - 0.005;
     if (better) best = alt;
     if (best.total <= a.budget + 0.005 && best.okT) break;
@@ -300,12 +304,12 @@ function enforceTargets(slots, a, cap = 0) {
       if (cheap.length) all = cheap;
     }
     const cost = r => servingCost(r, idx);
-    const cheap50 = [...all].sort((x, y) => cost(x) - cost(y)).slice(0, 45);
-    const dense35 = [...all].sort((x, y) => (y.k[1] / Math.max(0.3, cost(y))) - (x.k[1] / Math.max(0.3, cost(x)))).slice(0, 35);
-    return [...new Map([...cheap50, ...dense35].map(r => [r.id, r])).values()];
+    const cheap50 = [...all].sort((x, y) => cost(x) - cost(y)).slice(0, 60);
+    const dense45 = [...all].sort((x, y) => (y.k[1] / Math.max(0.3, cost(y))) - (x.k[1] / Math.max(0.3, cost(x)))).slice(0, 45);
+    return [...new Map([...cheap50, ...dense45].map(r => [r.id, r])).values()];
   });
-  for (let iter = 0; iter < 60; iter++) {
-    let worst = null, low = 0.985;
+  for (let iter = 0; iter < 80; iter++) {
+    let worst = null, low = 1;
     for (let d = 0; d < a.days; d++) for (const [id, t] of guarded) {
       const m = days[d][id];
       if (m.p / t.p < low) { low = m.p / t.p; worst = { d, id, t }; }
@@ -328,9 +332,10 @@ function enforceTargets(slots, a, cap = 0) {
         if ((dp[worst.id] || 0) <= 0.05) continue; // uniquement plus de protéines pour le mangeur visé
         let ok = true;
         for (const [id, t] of tracked) {
-          if ((dp[id] || 0) < -0.01 && t.p > 0) { ok = false; break; }
           for (let d = 0; d < a.days && ok; d++) {
             if (!covers(s, d)) continue;
+            const before = days[d][id].p, after = before + (dp[id] || 0);
+            if (t.p > 0 && after < Math.min(before, t.p * 0.985) - 1e-6) ok = false;
             if (Math.abs(days[d][id].k + (dk[id] || 0) - t.kcal) > t.kcal * 0.05) ok = false;
             if (grid[s.meal + (d - 1)] === r.id || grid[s.meal + (d + 1)] === r.id) ok = false;
           }
@@ -339,7 +344,7 @@ function enforceTargets(slots, a, cap = 0) {
         if (!ok) continue;
         const pct = Math.min(100, (days[worst.d][worst.id].p + dp[worst.id]) / worst.t.p * 100);
         // atteindre l'objectif d'abord, éviter de resservir la même recette, puis le moins cher
-        const val = pct * 2 - servingCost(r, idx) - (used[r.id] || 0) * 2;
+        const val = pct * 2 - servingCost(r, idx) * (a.budget ? 2 : 1) - (used[r.id] || 0) * 4;
         if (!best || val > best.val) best = { i, r, scales, dk, dp, val };
       }
     });
@@ -354,96 +359,188 @@ function enforceTargets(slots, a, cap = 0) {
   }
 }
 
-// Tant que la liste dépasse le budget : remplace la recette dont le changement fait gagner le plus,
-// en gardant les objectifs des mangeurs, la variété (pas deux jours de suite la même) et sans trop répéter.
+// Tant que la liste dépasse le budget : échange des recettes en gardant les objectifs des mangeurs,
+// la fraîcheur et la variété (pas deux jours de suite la même, deux fois au plus).
+// Le coût exact (paquets compris) guide la recherche ; les petits écarts aux objectifs sont tolérés
+// pendant la recherche avec une pénalité, pour pouvoir changer plusieurs recettes d'affilée.
 function fitBudget(slots, a, pantry, opts = {}) {
   if (!a.budget) return;
   const idx = storeIdx(a.store);
-  // Écart de prix par ingrédient touché, au lieu de recalculer toute la liste à chaque essai.
+  const tracked = eatersOf(a).map(([id, e]) => [id, targetOf(e)]).filter(([, t]) => t);
+  const hasT = tracked.length > 0;
+  const LIMK = 0.049, LIMP = 0.981, VW = 45, SOFT = 0.08;
   const need = {};
-  const addSlot = (s, sign) => { const r = R[s.r]; for (const [id, q] of r.i) need[id] = (need[id] || 0) + sign * q * slotPortion(s, a) * s.len; };
-  slots.forEach(s => addSlot(s, 1));
+  const addNeed = (s, sign) => {
+    const r = R[s.r], mult = s.len * slotPortion(s, a);
+    for (const [id, q] of r.i) need[id] = (need[id] || 0) + sign * q * mult;
+  };
+  slots.forEach(s => addNeed(s, 1));
   const priceOf = (id, n) => {
     const g = ING[id], rest = n - Math.min(pantry[id] || 0, n);
     return rest > 1e-6 ? Math.ceil(rest / g.p - 1e-6) * g.c * idx : 0;
   };
   const total = () => Object.entries(need).reduce((t, [id, n]) => t + priceOf(id, n), 0);
-  let cur = total();
+  const frac = () => Object.entries(need).reduce((t, [id, n]) => t + n * unitCost(id, idx), 0);
+  let cur = total(), curFrac = frac();
   if (cur <= a.budget) return;
-  const tracked = eatersOf(a).map(([id, e]) => [id, targetOf(e)]).filter(([, t]) => t);
   const scOf = (s, id) => s.scales?.[id] ?? s.scale ?? 1;
   const days = Array.from({ length: a.days }, () => Object.fromEntries(tracked.map(([id]) => [id, { k: 0, p: 0 }])));
-  slots.forEach(s => {
+  const sDays = slots.map(s => {
+    const out = [];
+    for (let d = 0; d < a.days; d++) if (covers(s, d)) out.push(d);
+    return out;
+  });
+  const pen = (k, p, t) => {
+    let v = 0;
+    if (t.p > 0) { const lo = t.p * LIMP; if (p < lo) v += (lo - p) / t.p; }
+    const dk = Math.abs(k - t.kcal) - t.kcal * LIMK;
+    if (dk > 0) v += dk / t.kcal;
+    return v;
+  };
+  const totalViol = () => {
+    if (!hasT) return 0;
+    let v = 0;
+    for (let d = 0; d < a.days; d++) for (const [id, t] of tracked) v += pen(days[d][id].k, days[d][id].p, t);
+    return v;
+  };
+  slots.forEach((s, i) => {
     const r = R[s.r];
-    for (let d = 0; d < a.days; d++) if (covers(s, d)) for (const [id] of tracked) {
+    for (const d of sDays[i]) for (const [id] of tracked) {
       const sc = scOf(s, id); days[d][id].k += r.k[0] * sc; days[d][id].p += r.k[1] * sc;
     }
   });
+  let viol = totalViol();
+  const useCount = {};
+  slots.forEach(s => { useCount[s.r] = (useCount[s.r] || 0) + 1; });
+  const scaleCache = new Map();
+  const scalesForSlot = (r, meal) => {
+    const key = r.id + '|' + meal;
+    let sc = scaleCache.get(key);
+    if (!sc) { sc = scalesFor(r, meal, a); scaleCache.set(key, sc); }
+    return sc;
+  };
   const pools = slots.map(s => {
     const keep = lastDay(s) - s.cook;
     const base = RECIPES.filter(r => fitsMeal(r, s.meal) && allowed(r, a) && (r.fd >= keep || s.freeze));
-    let all = base.filter(r => macroOk(r, s.meal, a));
+    let all = hasT ? base.filter(r => macroOk(r, s.meal, a)) : base;
     if (!all.length) all = base;
     if (opts.cap) {
       const cheap = all.filter(r => servingCost(r, idx) <= opts.cap);
       if (cheap.length) all = cheap;
     }
-    return [...all].sort((x, y) => servingCost(x, idx) - servingCost(y, idx)).slice(0, 60);
+    all.sort((x, y) => servingCost(x, idx) - servingCost(y, idx));
+    if (!hasT) return all.slice(0, 90);
+    const list = all.slice(0, 95);
+    const dense = [...all].sort((x, y) => (y.k[1] / Math.max(0.3, servingCost(y, idx))) - (x.k[1] / Math.max(0.3, servingCost(x, idx)))).slice(0, 35);
+    return [...new Map([...list, ...dense].map(r => [r.id, r])).values()];
   });
-  for (let k = 0; k < 100 && cur > a.budget + 0.005; k++) {
-    let best = null;
-    const useCount = {};
-    slots.forEach(x => { useCount[x.r] = (useCount[x.r] || 0) + 1; });
-    slots.forEach((s, i) => {
-      const old = R[s.r];
-      const own = useCount[old.id] || 0;
-      for (const r of pools[i]) {
-        if (r.id === s.r) continue;
-        if ((useCount[r.id] || 0) - (r.id === old.id ? 1 : 0) >= 2) continue; // garde un minimum de variété
-        if (slots.some(x => x !== s && x.r === r.id && adjacentTo(x, s))) continue;
-        const scales = scalesFor(r, s.meal, a);
-        if (tracked.length) {
-          let ok = true;
-          for (let d = 0; d < a.days && ok; d++) {
-            if (!covers(s, d)) continue;
-            for (const [id, t] of tracked) {
-              const o = scOf(s, id), nw = scales[id] ?? 1;
-              const nk = days[d][id].k + r.k[0] * nw - old.k[0] * o;
-              const np = days[d][id].p + r.k[1] * nw - old.k[1] * o;
-              if (Math.abs(nk - t.kcal) > t.kcal * 0.05) { ok = false; break; }
-              if (t.p > 0 && np < t.p * 0.983) { ok = false; break; }
-            }
-          }
-          if (!ok) continue;
-        }
-        const delta = {};
-        const newMult = s.len * (Object.values(scales).reduce((x, v) => x + v, 0) + 0.6 * (a.kids || 0));
-        for (const [id, q] of old.i) delta[id] = (delta[id] || 0) - q * slotPortion(s, a) * s.len;
-        for (const [id, q] of r.i) delta[id] = (delta[id] || 0) + q * newMult;
-        let tot = cur;
-        for (const [id, d] of Object.entries(delta)) { const n = need[id] || 0; tot += priceOf(id, n + d) - priceOf(id, n); }
-        if (tot < cur - 0.01 && (!best || tot < best.tot)) best = { i, r, scales, tot };
-      }
-    });
-    if (!best) return;
-    const s = slots[best.i];
+  const evalMove = (i, r) => {
+    const s = slots[i];
+    if (r.id === s.r) return null;
+    if ((useCount[r.id] || 0) >= 2) return null;
+    if (slots.some((x, j) => j !== i && x.r === r.id && adjacentTo(x, s))) return null;
+    const scales = scalesForSlot(r, s.meal);
     const old = R[s.r];
-    addSlot(s, -1);
-    if (tracked.length) {
-      for (let d = 0; d < a.days; d++) if (covers(s, d)) for (const [id] of tracked) {
-        const o = scOf(s, id), nw = best.scales[id] ?? 1;
-        days[d][id].k += best.r.k[0] * nw - old.k[0] * o;
-        days[d][id].p += best.r.k[1] * nw - old.k[1] * o;
+    let dv = 0;
+    if (hasT) {
+      for (const [id, t] of tracked) {
+        const o = scOf(s, id), nw = scales[id] ?? 1;
+        const dkA = r.k[0] * nw - old.k[0] * o, dpA = r.k[1] * nw - old.k[1] * o;
+        for (const d of sDays[i]) {
+          const dd = days[d][id];
+          dv += pen(dd.k + dkA, dd.p + dpA, t) - pen(dd.k, dd.p, t);
+        }
       }
     }
-    Object.assign(s, { r: best.r.id, scales: best.scales, freeze: best.r.fd < lastDay(s) - s.cook });
-    addSlot(s, 1);
-    cur = total();
+    const oldMult = s.len * slotPortion(s, a);
+    const newMult = s.len * (Object.values(scales).reduce((x, v) => x + v, 0) + 0.6 * (a.kids || 0));
+    const delta = {};
+    for (const [id, q] of old.i) delta[id] = (delta[id] || 0) - q * oldMult;
+    for (const [id, q] of r.i) delta[id] = (delta[id] || 0) + q * newMult;
+    let tot = cur, df = 0;
+    for (const [id, d] of Object.entries(delta)) {
+      const n = need[id] || 0;
+      tot += priceOf(id, n + d) - priceOf(id, n);
+      df += d * unitCost(id, idx);
+    }
+    const nv = viol + dv;
+    return { i, r, scales, tot, nv, soft: tot + SOFT * (curFrac + df) + VW * nv };
+  };
+  const softOf = () => cur + SOFT * curFrac + VW * viol;
+  const applyMove = mv => {
+    const s = slots[mv.i], old = R[s.r];
+    addNeed(s, -1);
+    for (const d of sDays[mv.i]) for (const [id] of tracked) {
+      const o = scOf(s, id), nw = mv.scales[id] ?? 1;
+      days[d][id].k += mv.r.k[0] * nw - old.k[0] * o;
+      days[d][id].p += mv.r.k[1] * nw - old.k[1] * o;
+    }
+    useCount[old.id]--;
+    useCount[mv.r.id] = (useCount[mv.r.id] || 0) + 1;
+    const keep = lastDay(s) - s.cook;
+    Object.assign(s, { r: mv.r.id, scales: mv.scales, freeze: mv.r.fd < keep });
+    addNeed(s, 1);
+    cur = total(); curFrac = frac(); viol = totalViol();
+  };
+  const snap = () => slots.map(s => ({ r: s.r, scales: s.scales, freeze: s.freeze }));
+  const restore = st => {
+    for (let i = 0; i < slots.length; i++) Object.assign(slots[i], st[i]);
+    for (const k of Object.keys(need)) delete need[k];
+    for (const id of Object.keys(useCount)) delete useCount[id];
+    for (const d of days) for (const [id] of tracked) { d[id].k = 0; d[id].p = 0; }
+    slots.forEach((s, i) => {
+      const r = R[s.r]; addNeed(s, 1); useCount[s.r] = (useCount[s.r] || 0) + 1;
+      for (const d of sDays[i]) for (const [id] of tracked) { const sc = scOf(s, id); days[d][id].k += r.k[0] * sc; days[d][id].p += r.k[1] * sc; }
+    });
+    cur = total(); curFrac = frac(); viol = totalViol();
+  };
+  const initSnap = snap();
+  const initOk = !hasT || viol < 1e-9;
+  let bestCost = initOk ? cur : Infinity, bestSnap = initOk ? initSnap : null;
+  // 1) descente sur coût + part consommée + pénalité d'objectif
+  for (let k = 0; k < 60; k++) {
+    let best = null, curSoft = softOf();
+    for (let i = 0; i < slots.length; i++) {
+      for (const r of pools[i]) {
+        const mv = evalMove(i, r);
+        if (mv && mv.soft < curSoft - 0.002 && (!best || mv.soft < best.soft)) best = mv;
+      }
+    }
+    if (!best) break;
+    applyMove(best);
+    if (viol < 1e-9 && cur < bestCost - 0.005) { bestCost = cur; bestSnap = snap(); }
+    if (bestSnap && bestCost <= a.budget - 0.25) { restore(bestSnap); return; }
   }
+  // 2) réchauffages : on accepte des échanges un peu moins bons pour sortir des impasses
+  let seed = 0x9e3779b9;
+  const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const ROUNDS = 5, STEPS = 4000;
+  for (let round = 0; round < ROUNDS && (!bestSnap || bestCost > a.budget - 0.25); round++) {
+    restore(bestSnap || initSnap);
+    let stale = 0;
+    for (let it = 0; it < STEPS; it++) {
+      const T = 0.9 * Math.pow(0.015 / 0.9, it / STEPS);
+      const i = Math.floor(rnd() * slots.length);
+      const pool = pools[i];
+      if (!pool.length) continue;
+      const r = rnd() < 0.65 ? pool[Math.floor(rnd() * Math.min(30, pool.length))] : pool[Math.floor(rnd() * pool.length)];
+      const mv = evalMove(i, r);
+      if (!mv) continue;
+      const d = mv.soft - softOf();
+      if (d <= 0 || rnd() < Math.exp(-d / T)) {
+        applyMove(mv);
+        if (viol < 1e-9 && cur < bestCost - 0.005) { bestCost = cur; bestSnap = snap(); stale = 0; }
+        else stale++;
+        if (bestSnap && bestCost <= a.budget - 0.25) break;
+        if (stale > 1400) break;
+      }
+    }
+  }
+  restore(bestSnap || initSnap);
 }
 
 // Filet de sécurité : casse les répétitions deux jours de suite pour un même repas
-// sans dépasser le budget (ni casser les objectifs).
+// et limite une recette à deux passages dans le plan, sans dépasser le budget ni casser les objectifs.
 function ensureVariety(slots, a, pantry = {}) {
   const idx = storeIdx(a.store);
   const budget = a.budget || 0;
@@ -451,25 +548,14 @@ function ensureVariety(slots, a, pantry = {}) {
   slots.forEach(s => counted.set(s.r, (counted.get(s.r) || 0) + 1));
   let curTotal = shopping(slots, a, pantry).total;
   const tracked = targetsOf(a).length > 0;
-  for (let pass = 0; pass < 60; pass++) {
-    let hit = null;
-    outer: for (const meal of a.meals) {
-      for (let d = 0; d < a.days - 1; d++) {
-        const s1 = slots.find(s => s.meal === meal && covers(s, d));
-        const s2 = slots.find(s => s.meal === meal && covers(s, d + 1));
-        if (s1 && s2 && s1 !== s2 && s1.r === s2.r) { hit = s2; break outer; }
-      }
-    }
-    if (!hit) return;
+  const trySlot = (hit) => {
     const keep = lastDay(hit) - hit.cook;
     const cands = RECIPES.filter(r => r.id !== hit.r && fitsMeal(r, hit.meal) && allowed(r, a)
       && (r.fd >= keep || hit.freeze) && macroOk(r, hit.meal, a)
       && (counted.get(r.id) || 0) < 2
       && !slots.some(x => x !== hit && x.r === r.id && adjacentTo(x, hit)))
       .sort((x, y) => servingCost(x, idx) - servingCost(y, idx));
-    if (!cands.length) return;
     const backup = { r: hit.r, scales: hit.scales, freeze: hit.freeze };
-    let done = false;
     for (const r of cands.slice(0, 40)) {
       hit.r = r.id; hit.scales = scalesFor(r, hit.meal, a); hit.freeze = r.fd < keep;
       if (tracked && !targetsStillOk(slots, a)) continue;
@@ -478,10 +564,32 @@ function ensureVariety(slots, a, pantry = {}) {
       if (budget && nt > Math.max(budget, curTotal) + 0.005) continue;
       counted.set(backup.r, (counted.get(backup.r) || 1) - 1);
       counted.set(r.id, (counted.get(r.id) || 0) + 1);
-      curTotal = nt; done = true; break;
+      curTotal = nt; return true;
     }
-    if (!done) Object.assign(hit, backup);
-    if (!done) return;
+    Object.assign(hit, backup);
+    return false;
+  };
+  for (let pass = 0; pass < 80; pass++) {
+    let hit = null;
+    outer: for (const meal of a.meals) {
+      for (let d = 0; d < a.days - 1; d++) {
+        const s1 = slots.find(s => s.meal === meal && covers(s, d));
+        const s2 = slots.find(s => s.meal === meal && covers(s, d + 1));
+        if (s1 && s2 && s1 !== s2 && s1.r === s2.r) { hit = s2; break outer; }
+      }
+    }
+    if (hit) { if (!trySlot(hit)) return; continue; }
+    // recette servie plus de deux fois : on remplace l'un de ses passages
+    let fixed = false;
+    for (const [rid, c] of counted) {
+      if (c <= 2) continue;
+      const uses = slots.filter(s => s.r === rid);
+      for (const s of uses) if (trySlot(s)) { fixed = true; break; }
+      if (fixed) break;
+    }
+    if (fixed) continue;
+    if (![...counted.values()].some(c => c > 2)) return;
+    return;
   }
 }
 
