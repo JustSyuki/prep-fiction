@@ -13,6 +13,7 @@
 - **Profils de mangeurs** : chaque personne a son prénom et son objectif calories/protéines ; à chaque course, tu coches seulement qui mange (pas obligé de nourrir tout le monde).
 - **Questionnaire par course** : magasin, qui mange, quels repas (p'tit déj, déjeuner, snack, dîner), jours de cuisine et *meal prep mode*, équipement, régime et cuisines, vibe, objectifs par mangeur, allergies, ce que vous n'aimez pas, ce que tu as déjà, budget.
 - **Plan** : les repas jour par jour, les sessions de cuisine, le prix par portion, les calories/protéines par mangeur et ce que tu économises. Si un objectif n'est pas atteignable, l'appli le dit.
+- **Ce soir** (onglet Frigo, aussi accessible depuis Mois) : dis ce que tu as déjà dans le placard ou le frigo, le matériel de ta cuisine, le repas (dîner par défaut), le temps max et les portions. L'appli propose des recettes pour un seul repas : **prêtes à cuisiner** puis **à 1 ingrédient près** (ingrédient manquant indiqué), triées par goûts/temps. Recherche et ajout rapide d'ingrédients, régime, allergies et aversions du profil appliqués ; l'huile est un basique supposé à la maison.
 - **1 040 recettes** : 34 maison, 461 recettes du monde (UniTools) et 545 recettes de la banque ouverte (Open Recipe Corpus), dont 362 plats/soupes/salades, 151 snacks/desserts et 32 p'tits déj. Les recettes de la banque ouverte sont traduites en français (l'anglais reste disponible) et auditées : abats et animaux inhabituels, préparations de plusieurs jours, plats trop gras ou trop sucrés, ingrédients génériques ou sans quantité et titres sans leur ingrédient principal sont écartés. En meal prep, chaque bloc alterne 2 à 4 recettes (4 dès qu'un bloc dure 4 jours) pour ne jamais remanger la même deux jours de suite, et chaque recette est servie deux fois au plus ; le planificateur choisit les recettes simples et peu chères qui tiennent les objectifs, et ne propose jamais de changer de magasin.
 - **Liste de courses** rangée par rayon, à cocher et à partager.
 - **Placard automatique** : ce que tu coches entre dans le placard, ce que tu cuisines en sort. Plus besoin de se demander au magasin ce qu'il reste à la maison.
@@ -53,7 +54,7 @@ Chaque `git push` redéploie le site automatiquement.
 | [`js/data.js`](js/data.js) | Enseignes et indices de prix, ingrédients (taille et prix du paquet), recettes |
 | [`js/world.js`](js/world.js) | 461 recettes du monde (généré par `tools/build_world.py`, UniTools, CC BY-SA 4.0) |
 | [`js/bank.js`](js/bank.js) | 545 recettes de la banque ouverte, traduites et auditées (généré par `tools/build_orc.py`, Open Recipe Corpus, CC BY-SA 4.0) |
-| [`js/planner.js`](js/planner.js) | Choix des recettes, sessions de cuisine, respect du budget, liste, économies |
+| [`js/planner.js`](js/planner.js) | Choix des recettes, sessions de cuisine, respect du budget, liste, économies, idées « Ce soir » (un repas avec le placard et le matériel) |
 | [`js/app.js`](js/app.js) | Écrans et interactions |
 | [`js/i18n.js`](js/i18n.js) | Tous les textes FR/EN |
 | [`js/cloud.js`](js/cloud.js) | Comptes et synchro Firebase (un document par compte) |

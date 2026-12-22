@@ -7,7 +7,7 @@ import * as TH from './theme.js';
 import { splash } from './splash.js';
 import { FACTS } from './facts.js';
 
-const VERSION = '2.3.0';
+const VERSION = '2.4.0';
 const KEY = 'prepfiction.v1';
 const R = Object.fromEntries(RECIPES.map(r => [r.id, r]));
 const STEPS = ['store', 'people', 'meals', 'days', 'kit', 'diet', 'vibe', 'target', 'allergies', 'dislikes', 'pantry', 'budget'];
@@ -58,9 +58,10 @@ const save = () => { localStorage.setItem(KEY, JSON.stringify(S)); C.push(S); };
 
 const ui = {
   auth: C.enabled ? 'loading' : 'local', user: null, authErr: '', em: '',
-  tab: 'month', run: null, seg: 'days', fseg: 'pantry', wiz: null, dir: 1, sheet: null, closing: false, setup: null, q: '', toast: '',
+  tab: 'month', run: null, seg: 'days', fseg: 'tonight', wiz: null, dir: 1, sheet: null, closing: false, setup: null, q: '', toast: '',
   reg: '', emeal: '', elimit: 40, mine: false,
   fridge: { days: 3, ppl: 2, meals: ['l', 'd'], miss: false, res: null },
+  tonight: { meal: 'd', ppl: 1, maxTime: 0, miss: true, limit: 6 },
 };
 
 // ---------- utilitaires ----------
@@ -78,7 +79,7 @@ const uniq = a => [...new Set(a)];
 const norm = s => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 const getP = (o, k) => k.split('.').reduce((x, y) => x?.[y], o);
 const setP = (o, k, v) => { const ks = k.split('.'); const last = ks.pop(); ks.reduce((x, y) => x[y], o)[last] = v; };
-const scope = s => (s === 'w' ? ui.wiz.a : s === 'f' ? ui.fridge : s === 's' ? ui.setup : ui.sheet?.draft);
+const scope = s => (s === 'w' ? ui.wiz.a : s === 'f' ? ui.fridge : s === 'n' ? ui.tonight : s === 's' ? ui.setup : ui.sheet?.draft);
 const label = (list, id) => nm((list.find(x => x[0] === id) || [null, ['', '']])[1]);
 const labels = (list, ids) => ids.map(id => label(list, id)).join(', ') || t('none');
 const storeName = a => (STORES.find(s => s.id === a.store) || STORES[0]).name;
@@ -167,8 +168,8 @@ function viewMonth() {
   const month = runs[0] ? P.parse(runs[0].start) : new Date();
   const head = `<header class="top"><span class="brand"><img src="icon.svg" alt="" width="28" height="28">Prep Fiction</span><button class="icon-btn" data-a="settings" aria-label="${t('settings')}">${I.sliders}</button></header>
     <h1 class="lt">${cap(month.toLocaleDateString(loc(), { month: 'long', year: 'numeric' }))}</h1>`;
-  const noShop = `<div class="group"><button class="row" data-a="noShop"><span class="grow">${t('noShop')}<small>${t('noShopD')}</small></span>${I.chevR}</button></div>`;
-  if (!runs.length) return head + empty(t('emptyT'), t('emptyD'), `<button class="btn" data-a="setup">${t('planMonth')}</button>`) + insights() + factCard() + noShop;
+  const quickActions = `<div class="group"><button class="row" data-a="goTonight"><span class="grow">${t('tonightCard')}<small>${t('tonightCardD')}</small></span>${I.chevR}</button><button class="row" data-a="noShop"><span class="grow">${t('noShop')}<small>${t('noShopD')}</small></span>${I.chevR}</button></div>`;
+  if (!runs.length) return head + empty(t('emptyT'), t('emptyD'), `<button class="btn" data-a="setup">${t('planMonth')}</button>`) + insights() + factCard() + quickActions;
   const planned = runs.filter(r => r.list);
   const spent = sum(planned, r => r.list.total);
   const budget = sum(runs, r => r.budget);
@@ -191,7 +192,7 @@ function viewMonth() {
       <span class="end"><b class="tab">${money(r.list ? r.list.total : r.budget)}</b><small>${st}</small></span>${I.chevR}</button>`;
   }).join('')}</div>
   ${factCard()}
-  ${noShop}
+  ${quickActions}
   <button class="btn ghost" data-a="setup">${t('editMonth')}</button>`;
 }
 
@@ -399,10 +400,51 @@ function dislikePick(a) {
   return `<div class="chips">${ids.slice(0, 120).map(id => chip('w', 'dislikes', id, esc(nm(ING[id].n)), a.dislikes.includes(id))).join('')}</div>`;
 }
 
+const QUICK_IDS = ['eggs', 'onion', 'garlic', 'tomato', 'pasta', 'rice', 'potato', 'chicken', 'cream', 'emmental', 'milk', 'bread', 'mushroom', 'carrot', 'spinach', 'lentils', 'chickpeas', 'tuna', 'banana', 'oats'];
+
+function tonightQuick() {
+  return QUICK_IDS.filter(id => ING[id] && !(S.pantry[id] > 0)).slice(0, 8);
+}
+
+function tonightRow(x, ppl) {
+  const { r, missing } = x;
+  const miss = missing.map(m => (m.short ? t('shortItem', { x: esc(nm(ING[m.id].n)) }) : esc(nm(ING[m.id].n)))).join(', ');
+  const meta = [t('min', { n: r.t }), `${num(r.k[0])} kcal`, `${num(r.k[1])} ${t('protShort')}`].join(' · ');
+  return `<button class="row rrow idea" data-a="frec" data-id="${r.id}" data-n="${ppl}">${r.ph ? `<span class="thumb">${photo(r)}</span>` : `<span class="thumb np">${esc(nm(r.n).charAt(0))}</span>`}
+    <span class="grow"><small class="up">${meta}</small><span class="ttl">${esc(nm(r.n))}</span>${missing.length ? `<small class="miss">${t('missingList', { x: miss })}</small>` : ''}</span>
+    ${missing.length ? '' : `<span class="tag">${t('readyBadge')}</span>`}${I.chevR}</button>`;
+}
+
+function viewTonight() {
+  const f = ui.tonight;
+  const items = Object.keys(S.pantry).filter(id => S.pantry[id] > 0 && ING[id]);
+  const quick = tonightQuick();
+  const kit = S.profile.kit || [];
+  const sub = `${t('m_' + f.meal)} · ${f.ppl === 1 ? t('oneServing') : t('servingsN', { n: f.ppl })} · ${f.maxTime ? t('minMax', { n: f.maxTime }) : t('anyTime')} · ${labels(KIT, kit)}`;
+  let h = `<div><h2 class="mid">${t('tonightTitle')}</h2><p class="sub">${t('tonightSub')}</p></div>
+  ${seg('meal', [['d', t('m_d')], ['l', t('m_l')], ['b', t('m_b')], ['s', t('m_s')]], f.meal, 'nseg')}
+  <section class="card pantry-card">
+    <div class="tk-row"><p class="label">${t('whatIHave')}</p><button class="edit-link" data-a="editPantry">${t('edit')}</button></div>
+    ${items.length ? `<div class="chips">${items.slice(0, 6).map(id => `<button class="chip on sm" data-a="editPantry">${esc(nm(ING[id].n))}</button>`).join('')}${items.length > 6 ? `<button class="chip sm" data-a="editPantry">+${items.length - 6}</button>` : ''}</div>` : `<p class="sub">${t('pantryEmptyTonight')}</p>`}
+    ${quick.length ? `<div class="quick"><p class="label">${t('quickAdd')}</p><div class="chips">${quick.slice(0, items.length ? 4 : 8).map(id => `<button class="chip add" data-a="nquick" data-id="${id}">${I.plus}${esc(nm(ING[id].n))}</button>`).join('')}</div></div>` : ''}
+  </section>`;
+  if (!items.length) return `${h}<p class="note">${t('tonightEmptyP')}</p>`;
+  const res = P.tonight(S.pantry, taste(S.profile), { meal: f.meal, ppl: f.ppl, maxTime: f.maxTime, allowMissing: f.miss });
+  const { ready, almost } = res, lim = f.limit;
+  h += `<div class="group"><button class="row" data-a="nfilters"><span class="grow">${t('tonightFilters')}<small>${esc(sub)}</small></span>${I.chevR}</button></div>`;
+  if (ready.length) h += `<h2 class="sh">${t('readyNow')}<span class="tab">${ready.length}</span></h2><div class="group">${ready.slice(0, lim).map(x => tonightRow(x, f.ppl)).join('')}</div>`;
+  else h += `<p class="note">${almost.length ? t('tonightNoneReady') : t('tonightNone')}</p>`;
+  if (almost.length) h += `<h2 class="sh">${t('almostNow')}<span class="tab">${almost.length}</span></h2><div class="group">${almost.slice(0, lim).map(x => tonightRow(x, f.ppl)).join('')}</div>`;
+  if (ready.length > lim || almost.length > lim) h += `<button class="btn ghost" data-a="nmore">${t('more')}</button>`;
+  h += `<p class="foot">${t('tonightProfileNote')}</p>`;
+  return h;
+}
+
 function viewFridge() {
   const n = pantryCount();
   const f = ui.fridge;
-  const head = `<h1 class="lt">${t('tab_fridge')}</h1>${seg('fseg', [['pantry', t('pantry')], ['cook', t('cookNow')]], ui.fseg)}`;
+  const head = `<h1 class="lt">${t('tab_fridge')}</h1>${seg('fseg', [['tonight', t('tonight')], ['cook', t('cookNow')], ['pantry', t('pantry')]], ui.fseg)}`;
+  if (ui.fseg === 'tonight') return `${head}${viewTonight()}`;
   if (ui.fseg === 'pantry') return `${head}<p class="sub">${n ? t('inPantry', { n }) : t('pantryEmpty')}</p>${search()}<div class="stack" data-key="pantry">${pantryPick()}</div>`;
   return `${head}
   <div class="group">${stepper('f', 'days', t('howManyDays'), f.days, 1, 7)}${stepper('f', 'ppl', t('people'), f.ppl, 1, 8)}</div>
@@ -596,6 +638,18 @@ const SHEETS = {
       <div class="group">${eaterList(base).map(id => `<button class="row" data-a="eaterEdit" data-id="${id}"><span class="grow">${esc(eaterName(base, id))}<small>${goalBits(base.eaters[id])}</small></span>${I.chevR}</button>`).join('')}
       <button class="row" data-a="eaterNew"><span class="grow">${t('eaterAdd')}</span>${I.plus}</button></div>`;
   },
+  pantry: () => `<h1 class="lt sm">${t('myPantry')}</h1><p class="sub">${t('pantryHintTonight')}</p>${search()}<div class="stack">${pantryPick()}</div>`,
+  filters: () => {
+    const f = ui.tonight;
+    const mealOpts = [['d', t('m_d')], ['l', t('m_l')], ['b', t('m_b')], ['s', t('m_s')]];
+    return `<h1 class="lt sm">${t('tonightFilters')}</h1>
+    <div class="fblock"><h2 class="sh">${t('meal')}</h2>${seg('meal', mealOpts, f.meal, 'nseg')}</div>
+    <div class="fblock"><h2 class="sh">${t('servings')}</h2><div class="group">${stepper('n', 'ppl', t('people'), f.ppl, 1, 8)}</div></div>
+    <div class="fblock"><h2 class="sh">${t('timeMax')}</h2><div class="chips">${[0, 20, 30, 45, 60].map(v => `<button class="chip ${f.maxTime === v ? 'on' : ''}" data-a="nset" data-k="maxTime" data-v="${v}" aria-pressed="${f.maxTime === v}">${v ? t('minMax', { n: v }) : t('anyTime')}</button>`).join('')}</div></div>
+    <div class="fblock"><h2 class="sh">${t('myKitchen')}</h2><p class="sub">${t('kitchenHint')}</p><div class="chips">${KIT.map(([id, n]) => `<button class="chip ${S.profile.kit.includes(id) ? 'on' : ''}" data-a="nkit" data-id="${id}" aria-pressed="${S.profile.kit.includes(id)}">${nm(n)}</button>`).join('')}</div></div>
+    <div class="group">${switchRow('n', 'miss', t('showAlmost'), t('showAlmostD'), f.miss)}</div>
+    <button class="btn" data-a="close">${t('done')}</button>`;
+  },
   settings: () => {
     const th = S.theme;
     const topCu = Object.entries(S.taste.cu).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c]) => label(CUISINES, c)).join(', ');
@@ -625,6 +679,7 @@ const SHEETS = {
 const openSheet = (type, data = {}) => { ui.sheet = { type, ...data, k: Date.now() }; };
 function closeSheet() {
   if (!ui.sheet || ui.closing) return;
+  if (ui.sheet.type === 'pantry') ui.q = '';
   ui.closing = true;
   setTimeout(() => { ui.sheet = null; ui.closing = false; render(); }, calm() ? 0 : 280);
 }
@@ -651,8 +706,9 @@ const A = {
   sw: d => {
     if (d.s === 't') { S.theme.calm = !S.theme.calm; applyTheme(); save(); return; }
     const o = scope(d.s); setP(o, d.k, !getP(o, d.k));
+    if (d.s === 'n') ui.tonight.limit = 6;
   },
-  inc: d => { const o = scope(d.s); setP(o, d.k, Math.min(+d.max, Math.max(+d.min, getP(o, d.k) + +d.d))); },
+  inc: d => { const o = scope(d.s); setP(o, d.k, Math.min(+d.max, Math.max(+d.min, getP(o, d.k) + +d.d))); if (d.s === 'n') ui.tonight.limit = 6; },
   preset: d => { const e = ui.wiz.a.eaters?.[d.id]; if (e && PRESETS[d.v]) Object.assign(e, PRESETS[d.v]); },
   eaterPreset: d => { if (ui.sheet.draft && PRESETS[d.v]) Object.assign(ui.sheet.draft, PRESETS[d.v]); },
   eaters: d => openSheet('eaters', { base: d?.base === 'w' ? 'w' : 'p' }),
@@ -751,9 +807,17 @@ const A = {
     addPantry(d.id, r.checked[d.id] ? qty : -qty);
     save();
   },
-  pan: d => { addPantry(d.id, +d.d * ING[d.id].p); ui.fridge.res = null; save(); },
+  pan: d => { addPantry(d.id, +d.d * ING[d.id].p); ui.fridge.res = null; ui.tonight.limit = 6; save(); },
   fridgeGo: () => { const f = ui.fridge; f.res = P.fromFridge(S.pantry, taste(S.profile), f.days, f.ppl, f.meals, f.miss); },
   noShop: () => { Object.assign(ui, { tab: 'fridge', fseg: 'cook' }); top(); },
+  goTonight: () => { Object.assign(ui, { tab: 'fridge', fseg: 'tonight', q: '' }); top(); },
+  nseg: d => { ui.tonight[d.k] = d.v; ui.tonight.limit = 6; },
+  nset: d => { ui.tonight[d.k] = +d.v; ui.tonight.limit = 6; },
+  nkit: d => { const k = S.profile.kit || (S.profile.kit = []), i = k.indexOf(d.id); if (i < 0) k.push(d.id); else k.splice(i, 1); ui.tonight.limit = 6; save(); },
+  nquick: d => { if (ING[d.id]) addPantry(d.id, ING[d.id].p); ui.tonight.limit = 6; save(); },
+  nmore: () => { ui.tonight.limit += 12; },
+  nfilters: () => openSheet('filters'),
+  editPantry: () => { ui.q = ''; openSheet('pantry'); },
   reg: d => { ui.reg = ui.reg === d.v ? '' : d.v; ui.elimit = 40; },
   mine: () => { ui.mine = !ui.mine; ui.elimit = 40; },
   more: () => { ui.elimit += 40; },

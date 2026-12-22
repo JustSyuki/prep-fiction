@@ -226,7 +226,7 @@ export const ALLERGENS = [
   ['soy', ['Soja', 'Soy']], ['sesame', ['Sésame', 'Sesame']],
 ];
 
-// Catalogue étendu + 461 recettes du monde (ids "w-") + 1065 recettes de la banque ouverte (ids "o-").
+// Catalogue étendu + 461 recettes du monde (ids "w-") + 545 recettes de la banque ouverte (ids "o-").
 Object.assign(ING, CATALOG, WORLD_ING, BANK_CAT);
 for (const w of WORLD) RECIPES.push({ ...w, id: 'w-' + w.id });
 for (const b of BANK) RECIPES.push({ ...b, id: 'o-' + b.id });

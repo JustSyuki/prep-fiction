@@ -135,4 +135,33 @@ const f = P.fromFridge({ eggs: 12 }, base, 2, 1, ['s'], false);
 assert.equal(f.out[0].r, 'boiled');
 assert.equal(f.out.reduce((s, x) => s + x.len, 0), 2);
 
+// ce soir : un seul repas avec ce qu'on a
+const diner = { ...base, kit: ['stove', 'oven', 'micro'], allergies: [], dislikes: [], diet: 'none' };
+const t1 = P.tonight({ eggs: 12, potato: 1000, onion: 500 }, diner, { meal: 'd', ppl: 1 });
+assert.ok(t1.ready.length > 0, 'recettes prêtes avec œufs, pommes de terre et oignons');
+assert.ok(t1.ready.every(x => x.missing.length === 0), 'groupe prêt sans ingrédient manquant');
+assert.ok(t1.ready.every(x => P.fitsMeal(x.r, 'd') && P.allowed(x.r, diner)), 'repas et contraintes respectés');
+assert.ok(t1.almost.every(x => x.missing.length === 1), 'groupe « à 1 près » avec un seul manquant');
+// l'huile est un basique supposé à la maison
+const oilR = RECIPES.find(r => r.m === 'ld' && r.i.some(([id]) => id === 'oil') && r.i.filter(([id]) => id !== 'oil').length === 1);
+const oilIng = oilR.i.find(([id]) => id !== 'oil')[0];
+assert.ok(P.tonight({ [oilIng]: 9999 }, diner, { meal: 'd', ppl: 1 }).ready.some(x => x.r.id === oilR.id), 'huile considérée comme basique');
+// le temps et le matériel filtrent
+const quickDinner = P.tonight({ eggs: 12, potato: 1000, onion: 500 }, diner, { meal: 'd', ppl: 1, maxTime: 20, allowMissing: false });
+assert.ok(quickDinner.ready.every(x => x.r.t <= 20), 'temps max respecté');
+const blendR = RECIPES.find(r => r.m === 'ld' && (r.ap || []).includes('blender') && (r.ap || []).includes('stove'));
+const full = Object.fromEntries(blendR.i.map(([id, q]) => [id, q * 4]));
+assert.ok(P.tonight(full, { ...diner, kit: ['stove', 'blender'] }, { meal: 'd', ppl: 1, allowMissing: false }).ready.some(x => x.r.id === blendR.id), 'blender autorisé');
+assert.ok(!P.tonight(full, { ...diner, kit: ['stove'] }, { meal: 'd', ppl: 1, allowMissing: true }).ready.concat(P.tonight(full, { ...diner, kit: ['stove'] }, { meal: 'd', ppl: 1, allowMissing: true }).almost).some(x => x.r.id === blendR.id), 'blender exigé : recette écartée sans blender');
+// les portions comptent : 1 œuf ne suffit pas pour 2 portions d'œufs durs
+assert.ok(!P.tonight({ eggs: 1 }, { ...diner, kit: ['stove'] }, { meal: 's', ppl: 2, allowMissing: false }).ready.some(x => x.r.id === 'boiled'), 'quantité insuffisante pour 2 portions');
+assert.ok(P.tonight({ eggs: 4 }, { ...diner, kit: ['stove'] }, { meal: 's', ppl: 2, allowMissing: false }).ready.some(x => x.r.id === 'boiled'), 'quantité suffisante pour 2 portions');
+assert.equal(P.tonight({}, diner, { meal: 'd', ppl: 1 }).ready.length, 0, 'placard vide : rien de prêt');
+// régime, allergies et aversions du profil
+const veganDinner = P.tonight(full, { ...diner, diet: 'vegan', allergies: ['soy'], dislikes: ['onion'] }, { meal: 'd', ppl: 1, allowMissing: true });
+for (const x of [...veganDinner.ready, ...veganDinner.almost]) {
+  const inf = P.info(x.r);
+  assert.ok(inf.vegan && !inf.al.has('soy') && !x.r.i.some(([id]) => id === 'onion'), 'contraintes du profil respectées : ' + x.r.id);
+}
+
 log(`ok · ${RECIPES.length} recettes · plan 10 j = ${L1.total.toFixed(2)} € · duo = ${shopBoth.total.toFixed(2)} € · solo = ${shopSolo.total.toFixed(2)} € · budget serré = ${tight.total.toFixed(2)} € · Auchan 80 € objectif = ${auchanShop.total.toFixed(2)} € · Auchan 80 € simple = ${simpleShop.total.toFixed(2)} €`);

@@ -672,3 +672,39 @@ export function fromFridge(pantry, a, days, ppl, meals, allowMissing) {
   }
   return { out, uncovered, missing: [...new Set(out.flatMap(x => x.miss))] };
 }
+
+// Un seul repas avec ce qu'on a déjà : recettes prêtes, puis celles à un ingrédient près.
+// L'huile est un basique supposé à la maison (comme le sel et les épices), elle ne compte pas comme manquante.
+export function tonight(pantry, a, opts = {}) {
+  const meal = opts.meal || 'd', ppl = Math.max(1, +opts.ppl || 1);
+  const maxTime = +opts.maxTime || 0, allowMissing = opts.allowMissing !== false;
+  const have = pantry || {};
+  const ready = [], almost = [];
+  for (const r of RECIPES) {
+    if (!fitsMeal(r, meal) || !allowed(r, a) || (maxTime && r.t > maxTime)) continue;
+    const needs = new Map();
+    for (const [id, q] of r.i) {
+      if (id === 'oil') continue;
+      needs.set(id, (needs.get(id) || 0) + q * ppl);
+    }
+    if (!needs.size) continue;
+    const missing = [];
+    for (const [id, need] of needs) {
+      const stock = have[id] || 0;
+      if (stock > 0 && stock + 1e-6 < need) missing.push({ id, short: true, need, stock });
+      else if (stock <= 0) missing.push({ id, short: false, need, stock: 0 });
+    }
+    if (!missing.length) ready.push({ r, missing });
+    else if (allowMissing && missing.length === 1) almost.push({ r, missing });
+  }
+  const love = new Set(a.love || []), cu = a.loveCu || {};
+  const recent = new Map((a.recent || []).map((id, i) => [id, i]));
+  const rank = (x, y) => (Number(love.has(y.r.id)) - Number(love.has(x.r.id)))
+    || ((cu[y.r.cu] || 0) - (cu[x.r.cu] || 0))
+    || ((x.r.t || 0) - (y.r.t || 0))
+    || (x.r.i.length - y.r.i.length)
+    || ((recent.get(y.r.id) ?? 999) - (recent.get(x.r.id) ?? 999))
+    || String(x.r.id).localeCompare(y.r.id);
+  ready.sort(rank); almost.sort(rank);
+  return { ready, almost };
+}
