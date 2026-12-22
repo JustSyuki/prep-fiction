@@ -1,5 +1,6 @@
 // node tests/planner.test.js   ou, sans Node sur Mac :   jsc -m tests/planner.test.js
 import { RECIPES, ING } from '../js/data.js';
+import { NUTRI, PIECE } from '../js/nutrition.js';
 import * as P from '../js/planner.js';
 
 const assert = { ok: (v, m) => { if (!v) throw new Error('échec : ' + (m || '')); } };
@@ -164,4 +165,21 @@ for (const x of [...veganDinner.ready, ...veganDinner.almost]) {
   assert.ok(inf.vegan && !inf.al.has('soy') && !x.r.i.some(([id]) => id === 'onion'), 'contraintes du profil respectées : ' + x.r.id);
 }
 
-log(`ok · ${RECIPES.length} recettes · plan 10 j = ${L1.total.toFixed(2)} € · duo = ${shopBoth.total.toFixed(2)} € · solo = ${shopSolo.total.toFixed(2)} € · budget serré = ${tight.total.toFixed(2)} € · Auchan 80 € objectif = ${auchanShop.total.toFixed(2)} € · Auchan 80 € simple = ${simpleShop.total.toFixed(2)} €`);
+// nutrition et prix par ingrédient : table complète, calcul d'une assiette libre (pâtes + sauce tomate)
+for (const id of Object.keys(ING)) {
+  assert.ok(Array.isArray(NUTRI[id]) && NUTRI[id].length === 4 && NUTRI[id].every(Number.isFinite), `nutrition manquante : ${id}`);
+  if (ING[id].u === 'pc') assert.ok(PIECE[id] > 0, `poids de pièce manquant : ${id}`);
+}
+for (const r of RECIPES) assert.ok(r.i.length > 0 && r.i.every(([id, q]) => ING[id] && typeof q === 'number' && q > 0), `quantités valides : ${r.id}`);
+const plate = P.itemsMacro([['pasta', 500], ['crushed', 200]]);
+assert.ok(Math.abs(plate[0] - 1848) < 1, `500 g de pâtes + 200 g de sauce = ${Math.round(plate[0])} kcal`);
+assert.ok(Math.abs(plate[1] - 62.4) < 0.5, `protéines assiette = ${plate[1].toFixed(1)} g`);
+const plateCost = P.itemsCost([['pasta', 500], ['crushed', 200]], 1);
+assert.ok(Math.abs(plateCost - (500 * 1.59 / 1000 + 200 * 0.95 / 400)) < 0.005, `prix assiette = ${plateCost.toFixed(2)} €`);
+for (const r of [RECIPES[0], R.bolo, R['w-farikal']]) {
+  assert.ok(Math.abs(P.itemsCost(r.i, 1.3) - P.servingCost(r, 1.3)) < 1e-9, `coût recette par ingrédient : ${r.id}`);
+}
+const eggM = P.ingMacro('eggs', 2);
+assert.ok(Math.abs(eggM[0] - 143) < 1, `2 œufs = ${Math.round(eggM[0])} kcal`);
+
+log(`ok · ${RECIPES.length} recettes · plan 10 j = ${L1.total.toFixed(2)} € · duo = ${shopBoth.total.toFixed(2)} € · solo = ${shopSolo.total.toFixed(2)} € · budget serré = ${tight.total.toFixed(2)} € · Auchan 80 € objectif = ${auchanShop.total.toFixed(2)} € · Auchan 80 € simple = ${simpleShop.total.toFixed(2)} € · assiette pâtes+sauce = ${Math.round(plate[0])} kcal / ${plateCost.toFixed(2)} €`);

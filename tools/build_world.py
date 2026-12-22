@@ -163,11 +163,18 @@ for k, codes in {
   for c in codes.split():
     REGION[c] = k
 
+# Poids moyen d'une pièce (g). Sert à convertir les unités du dataset (g, pièce, c. à soupe...).
 PIECE_G = {'onion': 150, 'potato': 150, 'tomato': 120, 'carrot': 80, 'zucchini': 200, 'eggplant': 300, 'apple': 150,
            'banana': 120, 'shallot': 30, 'leek': 200, 'sweetpot': 250, 'chicken': 250, 'whitefish': 150, 'salmon': 150,
-    'mushroom': 20, 'chili': 10, 'orange': 200, 'beet': 100, 'garlic': 5, 'ginger': 20, 'beefcut': 200, 'lamb': 200,
-           'pork': 200, 'sausage': 80, 'bread': 30, 'tortilla': 1, 'shrimp': 15, 'butter': 15, 'pumpkin': 800, 'fennel': 250}
-HERB = {'parsley', 'cilantro', 'mint', 'dill', 'basil', 'scallion', 'celery', 'radish', 'cabbage', 'lettuce'}
+           'mushroom': 20, 'chili': 10, 'orange': 200, 'beet': 100, 'garlic': 5, 'ginger': 20, 'beefcut': 200, 'lamb': 200,
+           'pork': 200, 'sausage': 80, 'bread': 30, 'tortilla': 35, 'shrimp': 15, 'butter': 15, 'pumpkin': 800, 'fennel': 250,
+           'pepper': 150, 'avocado': 150, 'cucumber': 150, 'lettuce': 300, 'eggs': 50, 'pita': 80, 'lemon': 100,
+           'lime': 80, 'parsley': 30, 'cilantro': 30, 'mint': 20, 'dill': 20, 'basil': 20, 'cabbage': 900, 'eggplant': 300,
+           'scallion': 15, 'celery': 400, 'radish': 15, 'plantain': 150, 'pomegranate': 250, 'cauliflower': 800,
+           'broccoli': 400, 'shallot': 30, 'leek': 200, 'corn': 150, 'olives': 3, 'veal': 200, 'apricots': 8,
+           'ham': 25, 'chestnuts': 8, 'walnuts': 5}
+# Herbes vendues en botte (~30 g) : les convertir en pièces par 30 g, pas en poids.
+HERB = {'parsley', 'cilantro', 'mint', 'dill', 'basil'}
 
 
 def load():
@@ -299,7 +306,7 @@ def main():
       'df': {'easy': 0, 'medium': 1, 'hard': 2}[r['difficulty']],
       'k': [n['calories'], n['protein'], n['carbs'], n['fat']],
       'd': [x for x in diets if x != 'gluten-free'], 'al': sorted(al),
-      'i': [[k, round(q, 1 if q < 10 else 0)] for k, q in ings.items()],
+      'i': [[k, round(q, 1 if q < 10 else 0)] for k, q in ings.items() if round(q, 1 if q < 10 else 0) > 0],
       'sm': [None, r['summary']['en']],
       's': [None, '|'.join(s['text']['en'].replace('|', '/') for s in r['steps'])],
       **({'ph': r['slug'] + '.jpg', 'cr': f"{ph.get('author') or '?'} · {ph.get('license') or ''}"} if ph else {}),

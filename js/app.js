@@ -7,7 +7,7 @@ import * as TH from './theme.js';
 import { splash } from './splash.js';
 import { FACTS } from './facts.js';
 
-const VERSION = '2.4.0';
+const VERSION = '2.5.0';
 const KEY = 'prepfiction.v1';
 const R = Object.fromEntries(RECIPES.map(r => [r.id, r]));
 const STEPS = ['store', 'people', 'meals', 'days', 'kit', 'diet', 'vibe', 'target', 'allergies', 'dislikes', 'pantry', 'budget'];
@@ -22,7 +22,7 @@ const COUNTRIES = new Set(RECIPES.map(r => r.c).filter(Boolean)).size;
 
 const fresh = () => ({
   lang: (navigator.language || 'fr').startsWith('fr') ? 'fr' : 'en', profile: structuredClone(DEFAULTS), used: false, pantry: {}, runs: [],
-  theme: { name: 'glass', accent: 'pulp', calm: false }, taste: { love: [], nope: [], cu: {} }, recent: [], fact: 0,
+  theme: { name: 'glass', accent: 'pulp', calm: false }, taste: { love: [], nope: [], cu: {} }, recent: [], fact: 0, plate: {},
 });
 // Anciens profils (adultes + objectif global) -> profils de mangeurs e1..en.
 function migrateProfile(p) {
@@ -46,6 +46,7 @@ function migrateProfile(p) {
 }
 function migrateState(st) {
   st.profile = migrateProfile(st.profile);
+  if (!st.plate || typeof st.plate !== 'object' || Array.isArray(st.plate)) st.plate = {};
   st.runs = (st.runs || []).map(r => {
     if (r.a) r.a = migrateProfile(r.a);
     if (r.slots) r.slots = r.slots.map(s => (s.scales ? s : { ...s, scales: P.scalesFor(R[s.r], s.meal, r.a) }));
@@ -401,6 +402,15 @@ function dislikePick(a) {
 }
 
 const QUICK_IDS = ['eggs', 'onion', 'garlic', 'tomato', 'pasta', 'rice', 'potato', 'chicken', 'cream', 'emmental', 'milk', 'bread', 'mushroom', 'carrot', 'spinach', 'lentils', 'chickpeas', 'tuna', 'banana', 'oats'];
+const PLATE_IDS = ['pasta', 'crushed', 'tomato', 'rice', 'chicken', 'eggs', 'potato', 'onion', 'garlic', 'emmental', 'cream', 'milk', 'bread', 'banana', 'oats', 'oil', 'flour', 'sugar', 'butter', 'lentils', 'chickpeas', 'tuna', 'spinach', 'zucchini'];
+const plateDefault = id => {
+  const g = ING[id];
+  if (g.u === 'pc') return 1;
+  if (id === 'oil') return 15;
+  if (g.p <= 100) return 10;
+  return 100;
+};
+const plateKey = q => String(Math.round(q * 100) / 100);
 
 function tonightQuick() {
   return QUICK_IDS.filter(id => ING[id] && !(S.pantry[id] > 0)).slice(0, 8);
@@ -428,7 +438,8 @@ function viewTonight() {
     ${items.length ? `<div class="chips">${items.slice(0, 6).map(id => `<button class="chip on sm" data-a="editPantry">${esc(nm(ING[id].n))}</button>`).join('')}${items.length > 6 ? `<button class="chip sm" data-a="editPantry">+${items.length - 6}</button>` : ''}</div>` : `<p class="sub">${t('pantryEmptyTonight')}</p>`}
     ${quick.length ? `<div class="quick"><p class="label">${t('quickAdd')}</p><div class="chips">${quick.slice(0, items.length ? 4 : 8).map(id => `<button class="chip add" data-a="nquick" data-id="${id}">${I.plus}${esc(nm(ING[id].n))}</button>`).join('')}</div></div>` : ''}
   </section>`;
-  if (!items.length) return `${h}<p class="note">${t('tonightEmptyP')}</p>`;
+  const plateLink = `<div class="group"><button class="row" data-a="goPlate"><span class="grow">${t('plateCard')}<small>${t('plateCardD')}</small></span>${I.chevR}</button></div>`;
+  if (!items.length) return `${h}<p class="note">${t('tonightEmptyP')}</p>${plateLink}`;
   const res = P.tonight(S.pantry, taste(S.profile), { meal: f.meal, ppl: f.ppl, maxTime: f.maxTime, allowMissing: f.miss });
   const { ready, almost } = res, lim = f.limit;
   h += `<div class="group"><button class="row" data-a="nfilters"><span class="grow">${t('tonightFilters')}<small>${esc(sub)}</small></span>${I.chevR}</button></div>`;
@@ -436,15 +447,56 @@ function viewTonight() {
   else h += `<p class="note">${almost.length ? t('tonightNoneReady') : t('tonightNone')}</p>`;
   if (almost.length) h += `<h2 class="sh">${t('almostNow')}<span class="tab">${almost.length}</span></h2><div class="group">${almost.slice(0, lim).map(x => tonightRow(x, f.ppl)).join('')}</div>`;
   if (ready.length > lim || almost.length > lim) h += `<button class="btn ghost" data-a="nmore">${t('more')}</button>`;
-  h += `<p class="foot">${t('tonightProfileNote')}</p>`;
+  h += plateLink + `<p class="foot">${t('tonightProfileNote')}</p>`;
   return h;
+}
+
+function viewPlate() {
+  const ids = Object.keys(S.plate).filter(id => ING[id] && S.plate[id] > 0);
+  const items = ids.map(id => [id, S.plate[id]]);
+  const macro = P.itemsMacro(items);
+  const idx = P.storeIdx(S.profile.store);
+  const cost = P.itemsCost(items, idx);
+  const q = norm(ui.q);
+  let add;
+  if (ui.q) {
+    const list = Object.keys(ING).filter(id => norm(nm(ING[id].n)).includes(q))
+      .sort((a, b) => (a.startsWith('w_') - b.startsWith('w_')) || nm(ING[a].n).localeCompare(nm(ING[b].n), loc())).slice(0, 40);
+    add = list.length ? `<div class="group">${list.map(id => {
+      const def = plateDefault(id), cur = S.plate[id];
+      return `<button class="row" data-a="padd" data-id="${id}"><span class="grow">${esc(nm(ING[id].n))}<small>${num(Math.round(P.ingMacro(id, def)[0]))} kcal · ${amount(id, def)}</small></span>${cur > 0 ? `<span class="label tab">${amount(id, cur)}</span>` : I.plus}</button>`;
+    }).join('')}</div>` : `<p class="note">${t('noMatch')}</p>`;
+  } else {
+    add = `<div class="quick"><p class="label">${t('plateQuick')}</p><div class="chips">${PLATE_IDS.map(id => `<button class="chip add" data-a="padd" data-id="${id}">${I.plus}${esc(nm(ING[id].n))}</button>`).join('')}</div></div>`;
+  }
+  return `<div><h2 class="mid">${t('plateTitle')}</h2><p class="sub">${t('plateSub')}</p></div>
+  ${items.length ? `<section class="card hero plate-card">
+    <div class="tk-row"><p class="label">${t('plateTotal')}</p><button class="edit-link" data-a="plateClear">${t('plateClear')}</button></div>
+    <p class="big">${num(Math.round(macro[0]))}<span class="unit"> kcal</span></p>
+    <div class="plate-grid">
+      <div><b class="tab">${num(macro[1], 1)} g</b><small>${t('prot')}</small></div>
+      <div><b class="tab">${num(macro[2], 1)} g</b><small>${t('carbs')}</small></div>
+      <div><b class="tab">${num(macro[3], 1)} g</b><small>${t('fat')}</small></div>
+      <div><b class="tab">${money(cost)}</b><small>${t('plateCost')}</small></div>
+    </div>
+  </section>
+  <div class="group">${items.map(([id, qty]) => {
+    const m = P.ingMacro(id, qty), c = P.ingCost(id, qty, idx);
+    return `<div class="row plate-row"><span class="grow">${esc(nm(ING[id].n))}<small>${num(Math.round(m[0]))} kcal · ${num(m[1], 1)} g ${t('protShort')} · ${money(c)}</small></span>
+      <span class="pqty"><input class="num" type="number" inputmode="decimal" min="0" step="${ING[id].u === 'pc' ? 1 : 50}" data-in="plateq" data-id="${id}" value="${plateKey(qty)}" aria-label="${esc(nm(ING[id].n))}"><small>${ING[id].u === 'pc' ? t('pcs') : ING[id].u}</small></span>
+      <button class="rm" data-a="premove" data-id="${id}" aria-label="${t('remove')}">${I.x}</button></div>`;
+  }).join('')}</div>` : `<p class="note">${t('plateEmpty')}</p>`}
+  ${search()}
+  ${add}
+  <p class="foot">${t('plateFoot')}</p>`;
 }
 
 function viewFridge() {
   const n = pantryCount();
   const f = ui.fridge;
-  const head = `<h1 class="lt">${t('tab_fridge')}</h1>${seg('fseg', [['tonight', t('tonight')], ['cook', t('cookNow')], ['pantry', t('pantry')]], ui.fseg)}`;
+  const head = `<h1 class="lt">${t('tab_fridge')}</h1>${seg('fseg', [['tonight', t('tonight')], ['cook', t('cookNow')], ['pantry', t('pantry')], ['plate', t('plate')]], ui.fseg)}`;
   if (ui.fseg === 'tonight') return `${head}${viewTonight()}`;
+  if (ui.fseg === 'plate') return `${head}${viewPlate()}`;
   if (ui.fseg === 'pantry') return `${head}<p class="sub">${n ? t('inPantry', { n }) : t('pantryEmpty')}</p>${search()}<div class="stack" data-key="pantry">${pantryPick()}</div>`;
   return `${head}
   <div class="group">${stepper('f', 'days', t('howManyDays'), f.days, 1, 7)}${stepper('f', 'ppl', t('people'), f.ppl, 1, 8)}</div>
@@ -578,7 +630,7 @@ function planRuns(when, count) {
 
 const slotSheet = (r, i) => {
   const s = r.slots[i], sc = Object.values(s.scales || {});
-  return { id: s.r, servings: s.len * P.people(r.a), scale: sc[0] ?? s.scale ?? 1, mult: s.len * P.slotPortion(s, r.a), slot: i };
+  return { id: s.r, servings: s.len * P.people(r.a), scale: sc[0] ?? s.scale ?? 1, unit: P.slotPortion(s, r.a) / Math.max(1, P.people(r.a)), mult: s.len * P.slotPortion(s, r.a), slot: i, store: r.a.store };
 };
 
 const SHEETS = {
@@ -596,10 +648,17 @@ const SHEETS = {
     <button class="btn" data-a="setupSave">${t('save')}</button>`;
   },
   recipe: () => {
-    const sh = ui.sheet, x = R[sh.id], n = sh.servings || 2, sc = sh.scale ?? 1, mult = sh.mult ?? n * sc, fr = S.lang === 'fr';
+    const sh = ui.sheet, x = R[sh.id], fr = S.lang === 'fr';
+    const n = Math.max(1, sh.servings || 1), unit = sh.unit ?? sh.scale ?? 1, mult = n * unit;
+    const idx = P.storeIdx(sh.store || S.profile.store);
     const steps = x.s[fr ? 0 : 1] ?? x.s[1];
     const loved = S.taste.love.includes(x.id), noped = S.taste.nope.includes(x.id);
     const meta = [x.c && country(x.c), t('min', { n: x.t }), x.df !== undefined && t('diff' + x.df), t('keeps', { n: x.fd })].filter(Boolean).join(' · ');
+    const cost = P.itemsCost(x.i, idx) * mult;
+    const raw = x.i.map(([id, q]) => [id, q, P.ingMacro(id, q * mult)[0], P.ingCost(id, q * mult, idx)]);
+    const rawK = sum(raw, a => a[2]);
+    const factor = rawK > 0 ? (x.k[0] * mult) / rawK : 0;
+    const per = [x.k[0] * unit, x.k[1] * unit];
     return `${x.ph ? `<figure class="hero-ph">${photo(x)}<figcaption>${t('credit', { a: esc(x.cr || '') })}</figcaption></figure>` : ''}
     <div class="rhead"><h1 class="lt sm">${esc(nm(x.n))}</h1>${x.nn && x.nn !== nm(x.n) ? `<p class="native">${esc(x.nn)}</p>` : ''}<p class="sub">${meta}</p></div>
     ${x.sm ? `<p class="lede">${esc(nm(x.sm))}</p>` : ''}
@@ -607,11 +666,18 @@ const SHEETS = {
       <button class="btn ghost love ${loved ? 'on' : ''}" data-a="love" aria-pressed="${loved}">${I.heart}${loved ? t('loved') : t('love')}</button>
       <button class="btn ghost nope ${noped ? 'on' : ''}" data-a="nope" aria-pressed="${noped}">${I.ban}${noped ? t('noped') : t('nope')}</button>
     </div>
-    <div class="macros">${[['kcal', x.k[0], ''], [t('prot'), x.k[1], 'g'], [t('carbs'), x.k[2], 'g'], [t('fat'), x.k[3], 'g']]
-      .map(([l, v, u]) => `<div><b class="tab">${num(v * sc)}${u ? ' ' + u : ''}</b><small>${l}</small></div>`).join('')}</div>
-    <p class="label center">${t('perServingCap')}</p>
-    <h2 class="sh">${t('ingredients')}<span>${t('servingsN', { n: num(n, 1) })}</span></h2>
-    <div class="group">${x.i.map(([id, q]) => `<div class="row"><span class="grow">${esc(nm(ING[id].n))}</span><span class="label tab">${amount(id, q * mult)}</span></div>`).join('')}</div>
+    <div class="group"><div class="row rserv"><span class="grow">${t('servings')}</span><div class="stepper">
+      <button data-a="rserv" data-d="-1" aria-label="−" ${n <= 1 ? 'disabled' : ''}>${I.minus}</button>${N(n)}
+      <button data-a="rserv" data-d="1" aria-label="+" ${n >= 24 ? 'disabled' : ''}>${I.plus}</button></div></div></div>
+    <div class="macros">${[['kcal', x.k[0] * mult, ''], [t('prot'), x.k[1] * mult, 'g'], [t('carbs'), x.k[2] * mult, 'g'], [t('fat'), x.k[3] * mult, 'g']]
+      .map(([l, v, u]) => `<div><b class="tab">${num(v, 1)}${u ? ' ' + u : ''}</b><small>${l}</small></div>`).join('')}</div>
+    <p class="label center">${n > 1 ? t('forPortions', { n: num(n) }) : t('perServingCap')}</p>
+    <div class="calc-lines">
+      ${n > 1 ? `<p>${t('perPortionLine', { k: num(per[0]), p: num(per[1], 1), c: money(cost / n) })}</p>` : ''}
+      <p><b>${t('costIngredients', { x: money(cost) })}</b>${n > 1 ? ` · ${t('perServingCost', { x: money(cost / n) })}` : ''}</p>
+    </div>
+    <h2 class="sh">${t('ingredients')}</h2>
+    <div class="group">${raw.map(([id, q, rk, price]) => `<div class="row ing"><span class="grow">${esc(nm(ING[id].n))}<small>${num(Math.round(rk * factor))} kcal · ${money(price)}</small></span><span class="qty tab">${amount(id, q * mult)}</span></div>`).join('')}</div>
     <p class="foot">${t('basics')}</p>
     <h2 class="sh">${t('steps')}</h2>
     ${fr && !x.s[0] ? `<p class="note">${t('english')}</p>` : ''}
@@ -763,14 +829,15 @@ const A = {
     top();
   },
   pickRun: d => { ui.run = d.v; },
-  seg: d => { ui[d.k] = d.v; },
+  seg: d => { ui[d.k] = d.v; if (d.k === 'fseg') ui.q = ''; },
   slot: d => {
     if (d.run) ui.run = d.run;
     const r = curRun();
     openSheet('recipe', slotSheet(r, +d.i));
   },
-  frec: d => openSheet('recipe', { id: d.id, servings: +d.n, scale: 1 }),
-  rec: d => openSheet('recipe', { id: d.id, servings: P.people(S.profile), scale: 1 }),
+  frec: d => openSheet('recipe', { id: d.id, servings: Math.max(1, +d.n || 1), scale: 1, unit: 1 }),
+  rec: d => openSheet('recipe', { id: d.id, servings: P.people(S.profile), scale: 1, unit: 1 }),
+  rserv: d => { const sh = ui.sheet; if (!sh || sh.type !== 'recipe') return; sh.servings = Math.min(24, Math.max(1, (sh.servings || 1) + +d.d)); },
   swap: () => {
     const r = curRun(), i = ui.sheet.slot;
     if (!P.swap(r.slots, i, taste(r.a), r.snap)) return;
@@ -818,6 +885,10 @@ const A = {
   nmore: () => { ui.tonight.limit += 12; },
   nfilters: () => openSheet('filters'),
   editPantry: () => { ui.q = ''; openSheet('pantry'); },
+  goPlate: () => { Object.assign(ui, { tab: 'fridge', fseg: 'plate', q: '' }); top(); },
+  padd: d => { if (!ING[d.id]) return; S.plate[d.id] = Math.round(((S.plate[d.id] || 0) + plateDefault(d.id)) * 100) / 100; save(); },
+  premove: d => { delete S.plate[d.id]; save(); },
+  plateClear: () => { S.plate = {}; save(); },
   reg: d => { ui.reg = ui.reg === d.v ? '' : d.v; ui.elimit = 40; },
   mine: () => { ui.mine = !ui.mine; ui.elimit = 40; },
   more: () => { ui.elimit += 40; },
@@ -939,6 +1010,9 @@ document.addEventListener('input', e => {
     if (!isNaN(v) && v >= 0) setP(scope(el.dataset.s), el.dataset.k, v);
     const l = document.getElementById('live');
     if (l) l.textContent = ui.wiz ? live(ui.wiz.a) : t('totalBudget', { x: money(sum(ui.setup.runs, x => x.budget)) });
+  } else if (kind === 'plateq') {
+    const v = parseFloat(el.value.replace(',', '.'));
+    if (!isNaN(v) && v >= 0 && ING[el.dataset.id]) { S.plate[el.dataset.id] = v; save(); render(); }
   } else if (kind === 'date' && el.value) {
     setP(ui.setup, el.dataset.k, el.value);
     render();

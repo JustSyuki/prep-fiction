@@ -1,5 +1,6 @@
 // Le cerveau : choisit les recettes, cale les sessions de cuisine, calcule la liste et les économies.
 import { ING, RECIPES, STORES } from './data.js';
+import { NUTRI, PIECE } from './nutrition.js';
 
 export const MEALS = ['b', 'l', 's', 'd'];
 const SHARE = { b: 0.25, l: 0.35, s: 0.1, d: 0.3 };
@@ -15,6 +16,30 @@ export const lastDay = s => s.from + (s.len - 1) * (s.step || 1);
 export const covers = (s, d) => d >= s.from && d <= lastDay(s) && (d - s.from) % (s.step || 1) === 0;
 export const storeIdx = id => (STORES.find(s => s.id === id) || { idx: 1 }).idx;
 export const unitCost = (id, idx) => (ING[id].c / ING[id].p) * idx;
+// Quantité en grammes (ou ml) : les produits vendus à la pièce utilisent leur poids moyen.
+export const ingGrams = (id, qty) => qty * (ING[id].u === 'pc' ? (PIECE[id] ?? 100) : 1);
+// Valeurs nutritionnelles d'une quantité d'un ingrédient : [kcal, protéines, glucides, lipides].
+export function ingMacro(id, qty) {
+  const n = NUTRI[id] || [0, 0, 0, 0], g = ingGrams(id, qty) / 100;
+  return [n[0] * g, n[1] * g, n[2] * g, n[3] * g];
+}
+// Somme des valeurs nutritionnelles d'une liste [[id, quantité], ...].
+export function itemsMacro(items) {
+  const out = [0, 0, 0, 0];
+  for (const [id, q] of items) {
+    if (!ING[id] || !(q > 0)) continue;
+    const m = ingMacro(id, q);
+    for (let i = 0; i < 4; i++) out[i] += m[i];
+  }
+  return out;
+}
+// Prix de la quantité consommée d'un ingrédient (pas du paquet entier).
+export const ingCost = (id, qty, idx = 1) => qty * unitCost(id, idx);
+export function itemsCost(items, idx = 1) {
+  let s = 0;
+  for (const [id, q] of items) if (ING[id] && q > 0) s += ingCost(id, q, idx);
+  return s;
+}
 const COST = new Map();
 export const servingCost = (r, idx, scale = 1) => {
   const key = r.id + '|' + idx;
