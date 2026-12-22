@@ -7,7 +7,7 @@ import * as TH from './theme.js';
 import { splash } from './splash.js';
 import { FACTS } from './facts.js';
 
-const VERSION = '2.0.0';
+const VERSION = '2.0.1';
 const KEY = 'prepfiction.v1';
 const R = Object.fromEntries(RECIPES.map(r => [r.id, r]));
 const STEPS = ['store', 'people', 'meals', 'days', 'kit', 'diet', 'vibe', 'target', 'allergies', 'dislikes', 'pantry', 'budget'];
@@ -167,7 +167,7 @@ function todayCard() {
   const r = S.runs.find(x => x.slots && x.start <= today && today <= P.addDays(x.start, x.days - 1));
   if (!r) return '';
   const d = Math.round((P.parse(today) - P.parse(r.start)) / 864e5);
-  const items = P.MEALS.filter(m => r.a.meals.includes(m)).map(m => [m, r.slots.findIndex(s => s.meal === m && s.from <= d && d < s.from + s.len)]).filter(([, i]) => i >= 0);
+  const items = P.MEALS.filter(m => r.a.meals.includes(m)).map(m => [m, r.slots.findIndex(s => s.meal === m && P.covers(s, d))]).filter(([, i]) => i >= 0);
   if (!items.length) return '';
   return `<h2 class="sh">${t('today')}</h2><div class="rail">${items.map(([m, i]) => {
     const x = R[r.slots[i].r];
@@ -224,7 +224,7 @@ function viewPlan() {
     <div class="tk-grid">
       <div>${N(L.servings)}<small>${t('portions')}</small></div>
       <div>${N(L.servings ? L.total / L.servings : 0, 'money')}<small>${t('perServing')}</small></div>
-      <div>${N(Math.round(prot))}<small>${t('proteinDay')}</small></div>
+      <div>${N(Math.round(prot))}<small>${r.a.target?.on && r.a.target.p > 0 ? t('proteinDayGoal', { x: num(r.a.target.p) + ' g' }) : t('proteinDay')}</small></div>
     </div>
     ${saved > 0.005 ? `<p class="saved"><mark>${money(saved)}</mark> ${t('saved')}<small>${t('savedHow', { a: money(L.pantrySaved), b: money(L.storeSaved) })}</small></p>` : ''}
     ${countries ? `<p class="saved">${t('tripN', { n: countries })}</p>` : ''}
@@ -245,9 +245,10 @@ function planDays(r) {
   let h = '';
   const meals = P.MEALS.filter(m => r.a.meals.includes(m));
   for (let d = 0; d < r.days; d++) {
-    const found = meals.map(m => r.slots.findIndex(s => s.meal === m && s.from <= d && d < s.from + s.len)).filter(i => i >= 0);
+    const found = meals.map(m => r.slots.findIndex(s => s.meal === m && P.covers(s, d))).filter(i => i >= 0);
     const kcal = sum(found, i => R[r.slots[i].r].k[0] * r.slots[i].scale);
-    h += `<h2 class="sh">${day(P.addDays(r.start, d))}<span class="tab">${num(kcal)} kcal</span></h2><div class="group">${found.map(i => {
+    const goal = r.a.target?.on && r.a.target.kcal > 0 ? ` / ${num(r.a.target.kcal)}` : '';
+    h += `<h2 class="sh">${day(P.addDays(r.start, d))}<span class="tab">${num(kcal)}${goal} kcal</span></h2><div class="group">${found.map(i => {
       const s = r.slots[i], x = R[s.r];
       const meta = s.cook === d ? '' : ' · ' + (r.a.prep ? t('preppedOn', { d: day(P.addDays(r.start, s.cook), { weekday: 'short' }) }) : t('leftovers'));
       return slotRow(r, i, `${num(x.k[0] * s.scale)} kcal${meta}`);

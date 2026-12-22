@@ -15,11 +15,18 @@ const base = {
   target: { on: false, kcal: 2300, p: 120 }, allergies: [], dislikes: [], budget: 0,
 };
 const start = '2027-01-04';
+const mealOf = (slots, m, d) => slots.find(s => s.meal === m && P.covers(s, d));
 
 // chaque repas de chaque jour est couvert une seule fois
 const { slots } = P.buildPlan(base, start);
 for (const m of base.meals) for (let d = 0; d < base.days; d++) {
-  assert.equal(slots.filter(s => s.meal === m && s.from <= d && d < s.from + s.len).length, 1, `${m} jour ${d}`);
+  assert.equal(slots.filter(s => s.meal === m && P.covers(s, d)).length, 1, `${m} jour ${d}`);
+}
+
+// variété : en meal prep, deux jours de suite ne servent jamais la même recette
+for (let d = 1; d < base.days; d++) for (const m of base.meals) {
+  const prev = mealOf(slots, m, d - 1), cur = mealOf(slots, m, d);
+  assert.ok(prev && cur && prev.r !== cur.r, `${m} jour ${d} : ${cur && cur.r} deux jours de suite`);
 }
 
 // les contraintes dures sont respectées
@@ -27,6 +34,19 @@ const strict = { ...base, meals: ['l', 'd'], diet: 'vegan', allergies: ['soy'], 
 for (const s of P.buildPlan(strict, start).slots) {
   const r = R[s.r], f = P.info(r);
   assert.ok(f.vegan && !f.al.has('soy') && !r.i.some(([id]) => id === 'kidney'), s.r);
+}
+
+// objectif : chaque jour tient le cap des calories et des protéines
+for (const [kcal, p] of [[2300, 120], [1800, 140]]) {
+  const a = { ...base, target: { on: true, kcal, p } };
+  const s = P.buildPlan(a, start).slots;
+  for (let d = 0; d < base.days; d++) {
+    const meals = base.meals.map(m => mealOf(s, m, d)).filter(Boolean);
+    const gotK = meals.reduce((x, t) => x + R[t.r].k[0] * t.scale, 0);
+    const gotP = meals.reduce((x, t) => x + R[t.r].k[1] * t.scale, 0);
+    assert.ok(Math.abs(gotK - kcal) <= kcal * 0.05, `jour ${d} : ${Math.round(gotK)} kcal pour un objectif ${kcal}`);
+    assert.ok(gotP >= p * 0.98, `jour ${d} : ${Math.round(gotP)} g de protéines pour un objectif ${p}`);
+  }
 }
 
 // le placard fait baisser la note
