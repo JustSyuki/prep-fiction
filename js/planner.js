@@ -9,7 +9,7 @@ export const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
 export const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 export const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return iso(d); };
 export const weekday = s => (parse(s).getDay() + 6) % 7; // 0 = lundi
-export const people = a => Math.max(1, a.adults + a.kids * 0.6);
+export const people = a => Math.max(1, (a.who || []).length + (a.kids || 0) * 0.6);
 // Un créneau peut couvrir un jour sur deux (step = 2) pour alterner deux recettes.
 export const lastDay = s => s.from + (s.len - 1) * (s.step || 1);
 export const covers = (s, d) => d >= s.from && d <= lastDay(s) && (d - s.from) % (s.step || 1) === 0;
@@ -50,40 +50,55 @@ export function allowed(r, a) {
   return (r.ap || []).every(need => need.split('|').some(x => (a.kit || []).includes(x)));
 }
 
-// Objectif du repas : part des calories et des protéines de la journée.
-function mealTarget(a, meal) {
-  if (!a.target?.on || !(a.target.kcal > 0)) return null;
+// Un profil de mangeur a son objectif (kcal, protéines) ; 0 calorie = pas d'objectif.
+const eatersOf = a => (a.who || []).map(id => [id, a.eaters?.[id]]).filter(([, e]) => e);
+const targetOf = e => (e && e.kcal > 0 ? { on: true, kcal: e.kcal, p: e.p || 0 } : null);
+const targetsOf = a => eatersOf(a).map(([, e]) => targetOf(e)).filter(Boolean);
+
+// Objectif du repas pour un objectif donné : part des calories et des protéines de la journée.
+function mealTarget(a, meal, target) {
+  if (!target || !(target.kcal > 0)) return null;
   const k = SHARE[meal] / a.meals.reduce((s, m) => s + SHARE[m], 0);
-  return { kcal: a.target.kcal * k, p: (a.target.p || 0) * k };
+  return { kcal: target.kcal * k, p: (target.p || 0) * k };
 }
 
-function scaleFor(r, meal, a) {
-  const want = mealTarget(a, meal);
+function scaleFor(r, meal, a, target) {
+  const want = mealTarget(a, meal, target);
   if (!want) return 1;
   // La portion suit les calories du repas, dans la limite de 0,7 à 1,6 portion.
   return Math.round(Math.min(1.6, Math.max(0.7, want.kcal / r.k[0])) * 20) / 20;
 }
 
-function kcalOk(r, meal, a) {
-  const want = mealTarget(a, meal);
+export const scalesFor = (r, meal, a) =>
+  Object.fromEntries(eatersOf(a).map(([id, e]) => [id, scaleFor(r, meal, a, targetOf(e))]));
+
+// Quantité totale pour un jour de ce créneau : somme des portions des mangeurs + 0,6 par enfant.
+export const slotPortion = (s, a) => {
+  const base = s.scales ? Object.values(s.scales).reduce((x, v) => x + v, 0) : (s.scale ?? 1) * Math.max(1, (a.who || []).length);
+  return base + 0.6 * (a.kids || 0);
+};
+
+function kcalOk(r, meal, a, target) {
+  const want = mealTarget(a, meal, target);
   if (!want) return true;
-  return Math.abs(r.k[0] * scaleFor(r, meal, a) - want.kcal) <= want.kcal * 0.08;
+  return Math.abs(r.k[0] * scaleFor(r, meal, a, target) - want.kcal) <= want.kcal * 0.08;
 }
 
 // Écart à l'objectif : les calories d'abord, les protéines en bonus (le surplus d'un repas compense le manque d'un autre).
-function macroFit(r, meal, a) {
-  const want = mealTarget(a, meal);
+function macroFit(r, meal, a, target) {
+  const want = mealTarget(a, meal, target);
   if (!want) return 0;
-  const sc = scaleFor(r, meal, a), k = r.k[0] * sc, p = r.k[1] * sc;
+  const sc = scaleFor(r, meal, a, target), k = r.k[0] * sc, p = r.k[1] * sc;
   const kErr = Math.min(1, Math.abs(k - want.kcal) / want.kcal);
   const pRatio = want.p > 0 ? p / want.p : 0;
   return -(kErr * 40) - Math.max(0, 1 - pRatio) * 30 + Math.min(1, pRatio) * 20;
 }
 
 function macroOk(r, meal, a) {
-  const want = mealTarget(a, meal);
-  if (!want) return true;
-  return kcalOk(r, meal, a) && (want.p <= 0 || r.k[1] * scaleFor(r, meal, a) >= want.p * 0.8);
+  return targetsOf(a).every(t => {
+    const want = mealTarget(a, meal, t);
+    return kcalOk(r, meal, a, t) && (want.p <= 0 || r.k[1] * scaleFor(r, meal, a, t) >= want.p * 0.8);
+  });
 }
 
 // Découpe la course en "chunks" : un repas, un jour de cuisine, une plage de jours mangée.
@@ -134,12 +149,14 @@ function pick(s, a, ctx, exclude = []) {
   const base = notLast.length ? notLast : pool;
   const fresh = base.filter(r => r.fd >= keep);
   let list = fresh.length ? fresh : base;
-  if (a.target?.on) {
+  const targets = targetsOf(a);
+  if (targets.length) {
     // exigeant : ne garder que les recettes qui tiennent les calories du repas, quitte à congeler
-    const fit = list.filter(r => kcalOk(r, s.meal, a));
+    const kOk = r => targets.every(t => kcalOk(r, s.meal, a, t));
+    const fit = list.filter(kOk);
     if (fit.length) list = fit;
     else {
-      const fitAll = base.filter(r => kcalOk(r, s.meal, a));
+      const fitAll = base.filter(kOk);
       if (fitAll.length) list = fitAll;
     }
   }
@@ -152,7 +169,7 @@ function pick(s, a, ctx, exclude = []) {
     v -= (ctx.used[r.id] || 0) * 4;
     if (ctx.last[s.meal] === r.id) v -= 8;
     if ((ctx.block[s.cook] || []).includes(r.id)) v -= 6;
-    if (a.target?.on) v += macroFit(r, s.meal, a); // calories et protéines : exigeant
+    if (targets.length) v += targets.reduce((x, t) => x + macroFit(r, s.meal, a, t), 0) / targets.length; // calories et protéines : exigeant
     // ce que l'appli a appris de toi
     if (a.love && a.love.includes(r.id)) v += 5;
     if (a.loveCu && r.cu) v += Math.min(3, a.loveCu[r.cu] || 0);
@@ -178,7 +195,7 @@ export function buildPlan(a, start, pantry = {}) {
     const r = pick(c, a, ctx);
     if (!r) { missing.add(c.meal); continue; }
     note(ctx, c, r);
-    slots.push({ ...c, r: r.id, scale: scaleFor(r, c.meal, a) });
+    slots.push({ ...c, r: r.id, scales: scalesFor(r, c.meal, a) });
   }
   fitBudget(slots, a, pantry);
   enforceTargets(slots, a);
@@ -186,56 +203,70 @@ export function buildPlan(a, start, pantry = {}) {
 }
 
 // Objectif strict : si un jour manque de protéines, remplace un plat par une recette plus dense
-// qui garde les calories du jour dans la cible. Le budget reste indicatif, l'objectif passe avant.
+// qui garde les calories du jour dans la cible (pour chaque mangeur). Le budget passe après.
 function enforceTargets(slots, a) {
-  if (!a.target?.on || !(a.target.p > 0)) return;
-  const idx = storeIdx(a.store), tol = a.target.kcal * 0.05;
-  const days = Array.from({ length: a.days }, () => ({ k: 0, p: 0 }));
+  const tracked = eatersOf(a).map(([id, e]) => [id, targetOf(e)]).filter(([, t]) => t);
+  const guarded = tracked.filter(([, t]) => t.p > 0);
+  if (!guarded.length) return;
+  const idx = storeIdx(a.store);
+  const scOf = (s, id) => s.scales?.[id] ?? s.scale ?? 1;
+  const days = Array.from({ length: a.days }, () => Object.fromEntries(tracked.map(([id]) => [id, { k: 0, p: 0 }])));
   const grid = {};
   slots.forEach(s => {
     const r = R[s.r];
     for (let d = 0; d < a.days; d++) if (covers(s, d)) {
-      days[d].k += r.k[0] * s.scale;
-      days[d].p += r.k[1] * s.scale;
       grid[s.meal + d] = s.r;
+      for (const [id] of tracked) { const sc = scOf(s, id); days[d][id].k += r.k[0] * sc; days[d][id].p += r.k[1] * sc; }
     }
   });
   const pools = slots.map(s => {
     const keep = lastDay(s) - s.cook;
-    return RECIPES.filter(r => fitsMeal(r, s.meal) && allowed(r, a) && (s.freeze || r.fd >= keep) && kcalOk(r, s.meal, a))
+    return RECIPES.filter(r => fitsMeal(r, s.meal) && allowed(r, a) && (s.freeze || r.fd >= keep) && tracked.every(([, t]) => kcalOk(r, s.meal, a, t)))
       .sort((x, y) => servingCost(x, idx) - servingCost(y, idx));
   });
   for (let iter = 0; iter < 60; iter++) {
-    let worst = -1, low = 0.985;
-    days.forEach((m, d) => { if (m.p / a.target.p < low) { low = m.p / a.target.p; worst = d; } });
-    if (worst < 0) return;
+    let worst = null, low = 0.985;
+    for (let d = 0; d < a.days; d++) for (const [id, t] of guarded) {
+      const m = days[d][id];
+      if (m.p / t.p < low) { low = m.p / t.p; worst = { d, id, t }; }
+    }
+    if (!worst) return;
     let best = null;
     slots.forEach((s, i) => {
-      if (!covers(s, worst)) return;
-      const cur = R[s.r], curP = cur.k[1] * s.scale;
+      if (!covers(s, worst.d)) return;
+      const cur = R[s.r];
       for (const r of pools[i]) {
         if (r.id === s.r) continue;
-        const sc = scaleFor(r, s.meal, a), dp = r.k[1] * sc - curP;
-        if (dp <= 0.05) continue; // uniquement plus de protéines
-        const dk = r.k[0] * sc - cur.k[0] * s.scale;
+        const scales = scalesFor(r, s.meal, a), dk = {}, dp = {};
+        for (const [id] of tracked) {
+          const oldSc = scOf(s, id), newSc = scales[id] ?? 1;
+          dk[id] = r.k[0] * newSc - cur.k[0] * oldSc;
+          dp[id] = r.k[1] * newSc - cur.k[1] * oldSc;
+        }
+        if ((dp[worst.id] || 0) <= 0.05) continue; // uniquement plus de protéines pour le mangeur visé
         let ok = true;
-        for (let d = 0; d < a.days && ok; d++) {
-          if (!covers(s, d)) continue;
-          if (Math.abs(days[d].k + dk - a.target.kcal) > tol) ok = false;
-          if (grid[s.meal + (d - 1)] === r.id || grid[s.meal + (d + 1)] === r.id) ok = false;
+        for (const [id, t] of tracked) {
+          if ((dp[id] || 0) < -0.01 && t.p > 0) { ok = false; break; }
+          for (let d = 0; d < a.days && ok; d++) {
+            if (!covers(s, d)) continue;
+            if (Math.abs(days[d][id].k + (dk[id] || 0) - t.kcal) > t.kcal * 0.05) ok = false;
+            if (grid[s.meal + (d - 1)] === r.id || grid[s.meal + (d + 1)] === r.id) ok = false;
+          }
+          if (!ok) break;
         }
         if (!ok) continue;
-        const pct = Math.min(100, (days[worst].p + dp) / a.target.p * 100);
+        const pct = Math.min(100, (days[worst.d][worst.id].p + dp[worst.id]) / worst.t.p * 100);
         const val = pct * 2 - servingCost(r, idx); // atteindre l'objectif d'abord, puis le moins cher
-        if (!best || val > best.val) best = { i, r, sc, dk, dp, val };
+        if (!best || val > best.val) best = { i, r, scales, dk, dp, val };
       }
     });
     if (!best) return;
     const s = slots[best.i];
-    s.r = best.r.id; s.scale = best.sc;
+    s.r = best.r.id; s.scales = best.scales;
     s.freeze = best.r.fd < lastDay(s) - s.cook;
     for (let d = 0; d < a.days; d++) if (covers(s, d)) {
-      days[d].k += best.dk; days[d].p += best.dp; grid[s.meal + d] = best.r.id;
+      grid[s.meal + d] = best.r.id;
+      for (const [id] of tracked) { days[d][id].k += best.dk[id] || 0; days[d][id].p += best.dp[id] || 0; }
     }
   }
 }
@@ -243,10 +274,10 @@ function enforceTargets(slots, a) {
 // Tant que la liste dépasse le budget : remplace la recette dont le changement fait gagner le plus.
 function fitBudget(slots, a, pantry) {
   if (!a.budget) return;
-  const idx = storeIdx(a.store), ppl = people(a);
+  const idx = storeIdx(a.store);
   // Écart de prix par ingrédient touché, au lieu de recalculer toute la liste à chaque essai.
   const need = {};
-  const addSlot = (s, sign) => { const r = R[s.r]; for (const [id, q] of r.i) need[id] = (need[id] || 0) + sign * q * s.scale * s.len * ppl; };
+  const addSlot = (s, sign) => { const r = R[s.r]; for (const [id, q] of r.i) need[id] = (need[id] || 0) + sign * q * slotPortion(s, a) * s.len; };
   slots.forEach(s => addSlot(s, 1));
   const priceOf = (id, n) => {
     const g = ING[id], rest = n - Math.min(pantry[id] || 0, n);
@@ -269,18 +300,19 @@ function fitBudget(slots, a, pantry) {
       for (const r of pools[i]) {
         if (r.id === s.r) continue;
         if (slots.filter(x => x.r === r.id).length >= 3) continue; // garde un minimum de variété
-        const sc = scaleFor(r, s.meal, a), delta = {};
-        for (const [id, q] of old.i) delta[id] = (delta[id] || 0) - q * s.scale * s.len * ppl;
-        for (const [id, q] of r.i) delta[id] = (delta[id] || 0) + q * sc * s.len * ppl;
+        const scales = scalesFor(r, s.meal, a), delta = {};
+        const newMult = s.len * (Object.values(scales).reduce((x, v) => x + v, 0) + 0.6 * (a.kids || 0));
+        for (const [id, q] of old.i) delta[id] = (delta[id] || 0) - q * slotPortion(s, a) * s.len;
+        for (const [id, q] of r.i) delta[id] = (delta[id] || 0) + q * newMult;
         let tot = cur;
         for (const [id, d] of Object.entries(delta)) { const n = need[id] || 0; tot += priceOf(id, n + d) - priceOf(id, n); }
-        if (tot < cur - 0.01 && (!best || tot < best.tot)) best = { i, r, sc, tot };
+        if (tot < cur - 0.01 && (!best || tot < best.tot)) best = { i, r, scales, tot };
       }
     });
     if (!best) return;
     const s = slots[best.i];
     addSlot(s, -1);
-    Object.assign(s, { r: best.r.id, scale: best.sc, freeze: best.r.fd < lastDay(s) - s.cook });
+    Object.assign(s, { r: best.r.id, scales: best.scales, freeze: best.r.fd < lastDay(s) - s.cook });
     addSlot(s, 1);
     cur = total();
   }
@@ -294,7 +326,7 @@ export function swap(slots, i, a, pantry = {}) {
   if (!r) { s.tried = [s.r]; r = pick(s, a, ctx, s.tried); } // on a tout vu : on recommence le tour
   if (!r) return false;
   s.r = r.id;
-  s.scale = scaleFor(r, s.meal, a);
+  s.scales = scalesFor(r, s.meal, a);
   return true;
 }
 
@@ -302,7 +334,10 @@ export function shopping(slots, a, pantry = {}) {
   const idx = storeIdx(a.store);
   const ppl = people(a);
   const need = {};
-  for (const s of slots) for (const [id, q] of R[s.r].i) need[id] = (need[id] || 0) + q * s.scale * s.len * ppl;
+  for (const s of slots) {
+    const mult = s.len * slotPortion(s, a);
+    for (const [id, q] of R[s.r].i) need[id] = (need[id] || 0) + q * mult;
+  }
   const items = [];
   let total = 0, avg = 0, pantrySaved = 0;
   for (const [id, n] of Object.entries(need)) {
@@ -318,6 +353,23 @@ export function shopping(slots, a, pantry = {}) {
   }
   const servings = slots.reduce((s, x) => s + x.len * ppl, 0);
   return { items, total, avg, pantrySaved, storeSaved: Math.max(0, avg - total), servings };
+}
+
+// Bilan par mangeur : moyennes par jour, pour l'affichage et l'alerte d'objectif impossible.
+export function targetStats(slots, a) {
+  const days = Math.max(1, a.days);
+  return eatersOf(a).map(([id, e]) => {
+    let k = 0, p = 0;
+    for (const s of slots) {
+      const sc = s.scales?.[id] ?? s.scale ?? 1;
+      k += R[s.r].k[0] * sc * s.len;
+      p += R[s.r].k[1] * sc * s.len;
+    }
+    const kcal = k / days, prot = p / days, on = e.kcal > 0;
+    const kcalMiss = on && Math.abs(kcal - e.kcal) > e.kcal * 0.06;
+    const pMiss = on && (e.p || 0) > 0 && prot < e.p * 0.95;
+    return { id, kcal, p: prot, on, kcalTarget: e.kcal || 0, pTarget: e.p || 0, kcalMiss, pMiss, ok: !kcalMiss && !pMiss };
+  });
 }
 
 // Meal prep sans courses : uniquement avec le placard.

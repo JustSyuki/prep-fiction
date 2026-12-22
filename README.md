@@ -10,8 +10,9 @@
 ## Ce que ça fait
 
 - **Mois** : tu choisis 1, 2 ou 3 courses, leurs dates et un budget pour chacune.
-- **Questionnaire par course** : magasin, qui mange, quels repas (p'tit déj, déjeuner, snack, dîner), jours de cuisine et *meal prep mode*, équipement, régime et cuisines, vibe, objectif calories et protéines, allergies, ce que vous n'aimez pas, ce que tu as déjà, budget.
-- **Plan** : les repas jour par jour, les sessions de cuisine, le prix par portion et ce que tu économises.
+- **Profils de mangeurs** : chaque personne a son prénom et son objectif calories/protéines ; à chaque course, tu coches seulement qui mange (pas obligé de nourrir tout le monde).
+- **Questionnaire par course** : magasin, qui mange, quels repas (p'tit déj, déjeuner, snack, dîner), jours de cuisine et *meal prep mode*, équipement, régime et cuisines, vibe, objectifs par mangeur, allergies, ce que vous n'aimez pas, ce que tu as déjà, budget.
+- **Plan** : les repas jour par jour, les sessions de cuisine, le prix par portion, les calories/protéines par mangeur et ce que tu économises. Si un objectif n'est pas atteignable, l'appli le dit.
 - **Liste de courses** rangée par rayon, à cocher et à partager.
 - **Placard automatique** : ce que tu coches entre dans le placard, ce que tu cuisines en sort. Plus besoin de se demander au magasin ce qu'il reste à la maison.
 - **Sans courses** : un meal prep de 1 à 7 jours avec seulement ce que tu as.
@@ -36,10 +37,11 @@ Ouvre `http://localhost:8080`. Sans configuration Firebase, l'appli tourne en **
 1. **Fork** ce dépôt.
 2. **Cloudflare** → Workers & Pages → Create → *Import a repository* → ton fork. Build command : vide. Deploy command : `npx wrangler deploy`. C'est en ligne en ~1 min.
 3. **Firebase** (facultatif, pour les comptes et la synchro entre appareils) :
-   - Créer un projet, activer *Authentication > Email/Password*.
+   - Créer un projet, puis activer **Authentication > Sign-in method > Email/Password** (l'appli n'utilise pas Google).
    - Créer une base *Firestore* (mode production), coller [`firestore.rules`](firestore.rules) dans l'onglet Règles.
-   - Copier la config de l'app Web dans [`js/firebase-config.js`](js/firebase-config.js).
+   - **Config Web** : ⚙ *Paramètres du projet > Général > Vos applications >* `</>` (Web) > *SDK setup and configuration > Config*. Copier les valeurs dans [`js/firebase-config.js`](js/firebase-config.js) (créer l'app Web si elle n'existe pas encore).
    - *Authentication > Settings > Authorized domains* : ajouter l'adresse Cloudflare.
+   - Sans `apiKey`, l'appli reste en mode local : pas d'écran de compte.
 
 Chaque `git push` redéploie le site automatiquement.
 

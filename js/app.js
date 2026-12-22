@@ -7,14 +7,15 @@ import * as TH from './theme.js';
 import { splash } from './splash.js';
 import { FACTS } from './facts.js';
 
-const VERSION = '2.0.1';
+const VERSION = '2.1.0';
 const KEY = 'prepfiction.v1';
 const R = Object.fromEntries(RECIPES.map(r => [r.id, r]));
 const STEPS = ['store', 'people', 'meals', 'days', 'kit', 'diet', 'vibe', 'target', 'allergies', 'dislikes', 'pantry', 'budget'];
 const PRESETS = { cut: { kcal: 1800, p: 140 }, maintain: { kcal: 2300, p: 120 }, bulk: { kcal: 2900, p: 160 } };
 const DEFAULTS = {
-  store: 'leclerc', adults: 2, kids: 0, meals: ['b', 'l', 'd'], days: 10, prep: true, cookDays: [6, 2],
-  kit: ['stove', 'oven', 'micro'], diet: 'none', cuisines: [], vibes: [], explore: 1, target: { on: false, kcal: 2300, p: 120 },
+  store: 'leclerc', kids: 0, who: ['e1'], eaters: { e1: { name: '', kcal: 0, p: 0 } },
+  meals: ['b', 'l', 'd'], days: 10, prep: true, cookDays: [6, 2],
+  kit: ['stove', 'oven', 'micro'], diet: 'none', cuisines: [], vibes: [], explore: 1,
   allergies: [], dislikes: [], budget: 80,
 };
 const COUNTRIES = new Set(RECIPES.map(r => r.c).filter(Boolean)).size;
@@ -23,7 +24,36 @@ const fresh = () => ({
   lang: (navigator.language || 'fr').startsWith('fr') ? 'fr' : 'en', profile: structuredClone(DEFAULTS), used: false, pantry: {}, runs: [],
   theme: { name: 'glass', accent: 'pulp', calm: false }, taste: { love: [], nope: [], cu: {} }, recent: [], fact: 0,
 });
-let S = (() => { try { return { ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return fresh(); } })();
+// Anciens profils (adultes + objectif global) -> profils de mangeurs e1..en.
+function migrateProfile(p) {
+  p = p || {};
+  if (p.adults !== undefined || p.target !== undefined) {
+    const n = Math.max(1, +p.adults || 1), eaters = {}, who = [];
+    for (let i = 0; i < n; i++) {
+      const id = 'e' + (i + 1);
+      eaters[id] = { name: '', kcal: p.target?.on ? +p.target.kcal || 0 : 0, p: p.target?.on ? +p.target.p || 0 : 0 };
+      who.push(id);
+    }
+    const { adults, target, ...rest } = p;
+    return { ...structuredClone(DEFAULTS), ...rest, kids: p.kids ?? 0, who, eaters };
+  }
+  const out = { ...structuredClone(DEFAULTS), ...p };
+  if (!out.eaters || typeof out.eaters !== 'object' || !Object.keys(out.eaters).length) out.eaters = { e1: { name: '', kcal: 0, p: 0 } };
+  for (const id of Object.keys(out.eaters)) out.eaters[id] = { name: '', kcal: 0, p: 0, ...out.eaters[id] };
+  out.who = (Array.isArray(out.who) ? out.who : []).filter(id => out.eaters[id]);
+  if (!out.who.length) out.who = [Object.keys(out.eaters)[0]];
+  return out;
+}
+function migrateState(st) {
+  st.profile = migrateProfile(st.profile);
+  st.runs = (st.runs || []).map(r => {
+    if (r.a) r.a = migrateProfile(r.a);
+    if (r.slots) r.slots = r.slots.map(s => (s.scales ? s : { ...s, scales: P.scalesFor(R[s.r], s.meal, r.a) }));
+    return r;
+  });
+  return st;
+}
+let S = (() => { try { return migrateState({ ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }); } catch { return fresh(); } })();
 const save = () => { localStorage.setItem(KEY, JSON.stringify(S)); C.push(S); };
 
 const ui = {
@@ -48,10 +78,13 @@ const uniq = a => [...new Set(a)];
 const norm = s => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 const getP = (o, k) => k.split('.').reduce((x, y) => x?.[y], o);
 const setP = (o, k, v) => { const ks = k.split('.'); const last = ks.pop(); ks.reduce((x, y) => x[y], o)[last] = v; };
-const scope = s => (s === 'w' ? ui.wiz.a : s === 'f' ? ui.fridge : ui.setup);
+const scope = s => (s === 'w' ? ui.wiz.a : s === 'f' ? ui.fridge : s === 's' ? ui.setup : ui.sheet?.draft);
 const label = (list, id) => nm((list.find(x => x[0] === id) || [null, ['', '']])[1]);
 const labels = (list, ids) => ids.map(id => label(list, id)).join(', ') || t('none');
 const storeName = a => (STORES.find(s => s.id === a.store) || STORES[0]).name;
+const eaterList = a => Object.keys(a.eaters || {});
+const eaterName = (a, id) => { const e = a.eaters?.[id]; return String(e?.name || '').trim() || t('eaterN', { n: Math.max(1, eaterList(a).indexOf(id) + 1) }); };
+const goalBits = e => [e?.kcal > 0 ? `${num(e.kcal)} kcal` : t('noGoal'), e?.kcal > 0 && e?.p > 0 ? `${num(e.p)} g` : ''].filter(Boolean).join(' · ');
 const dur = m => (m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`);
 const pantryCount = () => Object.values(S.pantry).filter(v => v > 0).length;
 const top = () => scrollTo({ top: 0, behavior: 'instant' });
@@ -182,7 +215,7 @@ function insights() {
     const ids = planned.flatMap(r => r.slots.map(s => s.r));
     const countries = new Set(ids.map(id => R[id]?.c).filter(Boolean)).size;
     const days = sum(planned, r => r.days);
-    const prot = sum(planned, r => sum(r.slots, s => R[s.r].k[1] * s.scale * s.len)) / Math.max(1, days);
+    const prot = sum(planned, r => { const st = P.targetStats(r.slots, r.a); return st.length ? sum(st, x => x.p) / st.length * r.days : 0; }) / Math.max(1, days);
     const serv = sum(planned, r => r.list.servings), spent = sum(planned, r => r.list.total);
     cards.push([N(Math.round(prot)), ' g', t('ins_prot')], [N(serv ? spent / serv : 0, 'money'), '', t('ins_serving')], [N(countries), '', t('ins_countries')]);
   } else {
@@ -214,7 +247,10 @@ function viewPlan() {
   const r = curRun();
   if (!r) return `<h1 class="lt">${t('tab_plan')}</h1>` + empty(t('noPlanT'), t('noPlanD'), backToMonth());
   const L = r.list, over = L.total - r.budget, saved = L.pantrySaved + L.storeSaved;
-  const prot = sum(r.slots, s => R[s.r].k[1] * s.scale * s.len) / r.days;
+  const stats = P.targetStats(r.slots, r.a);
+  const prot = stats.length ? sum(stats, s => s.p) / stats.length : 0;
+  const single = stats.length === 1 ? stats[0] : null;
+  const protLabel = single?.on && single.pTarget > 0 ? t('proteinDayGoal', { x: num(single.pTarget) + ' g' }) : t('proteinDay');
   const countries = uniq(r.slots.map(s => R[s.r].c).filter(Boolean)).length;
   return `${runSwitch(r)}
   <div><h1 class="lt">${t('run', { n: r.n })}</h1><p class="sub">${range(r)} · ${storeName(r.a)}</p></div>
@@ -224,12 +260,14 @@ function viewPlan() {
     <div class="tk-grid">
       <div>${N(L.servings)}<small>${t('portions')}</small></div>
       <div>${N(L.servings ? L.total / L.servings : 0, 'money')}<small>${t('perServing')}</small></div>
-      <div>${N(Math.round(prot))}<small>${r.a.target?.on && r.a.target.p > 0 ? t('proteinDayGoal', { x: num(r.a.target.p) + ' g' }) : t('proteinDay')}</small></div>
+      <div>${N(Math.round(prot))}<small>${protLabel}</small></div>
     </div>
+    ${stats.length > 1 ? `<p class="sub">${stats.map(s => `${esc(eaterName(r.a, s.id))} : ${num(Math.round(s.kcal))}${s.on ? ` / ${num(s.kcalTarget)}` : ''} kcal · ${num(Math.round(s.p))}${s.on && s.pTarget ? ` / ${num(s.pTarget)}` : ''} g`).join(' — ')}</p>` : ''}
     ${saved > 0.005 ? `<p class="saved"><mark>${money(saved)}</mark> ${t('saved')}<small>${t('savedHow', { a: money(L.pantrySaved), b: money(L.storeSaved) })}</small></p>` : ''}
     ${countries ? `<p class="saved">${t('tripN', { n: countries })}</p>` : ''}
   </section>
   ${over > 0.005 ? `<p class="note warn">${t('over', { x: money(over) })}</p>` : ''}
+  ${stats.filter(s => s.kcalMiss || s.pMiss).map(s => `<p class="note warn">${[s.kcalMiss ? t('targetMissK', { n: esc(eaterName(r.a, s.id)), got: num(Math.round(s.kcal)), want: num(s.kcalTarget) }) : '', s.pMiss ? t('targetMissP', { n: esc(eaterName(r.a, s.id)), got: num(Math.round(s.p)), want: num(s.pTarget) }) : ''].filter(Boolean).join(' ')}</p>`).join('')}
   ${(r.missing || []).length ? `<p class="note warn">${t('noRecipe', { m: r.missing.map(m => t('m_' + m)).join(', ') })}</p>` : ''}
   ${seg('seg', [['days', t('days')], ['sessions', t('sessions')]], ui.seg)}
   <div data-key="seg-${ui.seg}" class="stack">${ui.seg === 'days' ? planDays(r) : planSessions(r)}</div>`;
@@ -241,17 +279,35 @@ function slotRow(r, i, extra = '') {
     <span class="grow"><small class="up">${t('m_' + s.meal)}${x.c ? ' · ' + country(x.c) : ''}</small>${esc(nm(x.n))}<small>${extra}</small></span>${I.chevR}</button>`;
 }
 
+const slotKcal = (s, a) => {
+  const sc = Object.values(s.scales || { _: s.scale ?? 1 });
+  if (!sc.length) return '';
+  const k = R[s.r].k[0], lo = Math.round(k * Math.min(...sc)), hi = Math.round(k * Math.max(...sc));
+  return lo === hi ? num(lo) : `${num(lo)}–${num(hi)}`;
+};
+
 function planDays(r) {
   let h = '';
   const meals = P.MEALS.filter(m => r.a.meals.includes(m));
+  const who = (r.a.who || []).filter(id => r.a.eaters?.[id]);
+  const scOf = (s, id) => s.scales?.[id] ?? s.scale ?? 1;
   for (let d = 0; d < r.days; d++) {
     const found = meals.map(m => r.slots.findIndex(s => s.meal === m && P.covers(s, d))).filter(i => i >= 0);
-    const kcal = sum(found, i => R[r.slots[i].r].k[0] * r.slots[i].scale);
-    const goal = r.a.target?.on && r.a.target.kcal > 0 ? ` / ${num(r.a.target.kcal)}` : '';
-    h += `<h2 class="sh">${day(P.addDays(r.start, d))}<span class="tab">${num(kcal)}${goal} kcal</span></h2><div class="group">${found.map(i => {
-      const s = r.slots[i], x = R[s.r];
+    let heading;
+    if (who.length <= 1) {
+      const id = who[0];
+      const kcal = sum(found, i => R[r.slots[i].r].k[0] * scOf(r.slots[i], id));
+      const e = r.a.eaters?.[id];
+      heading = `${num(kcal)}${e && e.kcal > 0 ? ` / ${num(e.kcal)}` : ''} kcal`;
+    } else {
+      const ks = who.map(id => sum(found, i => R[r.slots[i].r].k[0] * scOf(r.slots[i], id)));
+      const lo = Math.round(Math.min(...ks)), hi = Math.round(Math.max(...ks));
+      heading = `${lo === hi ? num(lo) : `${num(lo)}–${num(hi)}`} kcal`;
+    }
+    h += `<h2 class="sh">${day(P.addDays(r.start, d))}<span class="tab">${heading}</span></h2><div class="group">${found.map(i => {
+      const s = r.slots[i];
       const meta = s.cook === d ? '' : ' · ' + (r.a.prep ? t('preppedOn', { d: day(P.addDays(r.start, s.cook), { weekday: 'short' }) }) : t('leftovers'));
-      return slotRow(r, i, `${num(x.k[0] * s.scale)} kcal${meta}`);
+      return slotRow(r, i, `${slotKcal(s, r.a)} kcal${meta}`);
     }).join('')}</div>`;
   }
   return h;
@@ -375,7 +431,9 @@ const STEP = {
   recap: a => `<div class="group">${STEPS.map(s => `<button class="row" data-a="wgo" data-v="${s}"><span class="grow">${t('r_' + s)}<small>${esc(summary(s, a))}</small></span>${I.chevR}</button>`).join('')}</div>`,
   store: a => `<div class="group">${STORES.map(s => `<button class="row" data-a="set" data-s="w" data-k="store" data-v="${s.id}" aria-pressed="${a.store === s.id}">
     <span class="grow">${s.name}</span><small class="label tab">${s.idx === 1 ? t('avg') : `${s.idx < 1 ? '−' : '+'}${Math.round(Math.abs(1 - s.idx) * 100)} %`}</small>${radio(a.store === s.id)}</button>`).join('')}</div>`,
-  people: a => `<div class="group">${stepper('w', 'adults', t('adults'), a.adults, 1, 8)}${stepper('w', 'kids', t('kids'), a.kids, 0, 6)}</div>`,
+  people: a => `<div class="group">${eaterList(a).map(id => `<button class="row" data-a="tog" data-s="w" data-k="who" data-v="${id}" aria-pressed="${a.who.includes(id)}"><span class="grow">${esc(eaterName(a, id))}<small>${goalBits(a.eaters[id])}</small></span>${radio(a.who.includes(id))}</button>`).join('')}
+    <button class="row" data-a="eaters" data-base="w"><span class="grow">${t('manageEaters')}</span>${I.chevR}</button></div>
+    <div class="group">${stepper('w', 'kids', t('kids'), a.kids, 0, 6)}</div>`,
   meals: a => `<div class="group">${P.MEALS.map(m => `<button class="row" data-a="tog" data-s="w" data-k="meals" data-v="${m}" aria-pressed="${a.meals.includes(m)}"><span class="grow">${t('m_' + m)}</span>${radio(a.meals.includes(m))}</button>`).join('')}</div>
     <div class="group">${stepper('w', 'days', t('runDays'), a.days, 2, 16)}</div>`,
   days: a => `<div class="group">${switchRow('w', 'prep', t('prepMode'), a.prep ? t('prepModeD') : t('prepOffD'), a.prep)}</div>
@@ -386,12 +444,12 @@ const STEP = {
   vibe: a => `${chips('w', 'vibes', VIBES, a.vibes)}
     <h2 class="sh">${t('explore_q')}</h2>
     <div class="group">${[0, 1, 2].map(k => `<button class="row" data-a="set" data-s="w" data-k="explore" data-v="${k}" data-num-v="1" aria-pressed="${a.explore === k}"><span class="grow">${t('ex' + k)}<small>${t('ex_d' + k)}</small></span>${radio(a.explore === k)}</button>`).join('')}</div>`,
-  target: a => `<div class="group">${switchRow('w', 'target.on', t('targetOn'), '', a.target.on)}</div>
-    ${a.target.on ? `<div class="chips">${Object.keys(PRESETS).map(k => `<button class="chip" data-a="preset" data-v="${k}">${t(k)}</button>`).join('')}</div>
+  target: a => `${a.who.filter(id => a.eaters[id]).map(id => { const e = a.eaters[id]; return `<h2 class="sh">${esc(eaterName(a, id))}<span>${goalBits(e)}</span></h2>
     <div class="group">
-      <label class="row"><span class="grow">${t('kcalDay')}</span><input class="num" type="number" inputmode="numeric" data-in="num" data-s="w" data-k="target.kcal" value="${a.target.kcal}"></label>
-      <label class="row"><span class="grow">${t('protDay')}</span><input class="num" type="number" inputmode="numeric" data-in="num" data-s="w" data-k="target.p" value="${a.target.p}"></label>
-    </div>` : ''}`,
+      <label class="row"><span class="grow">${t('kcalDay')}</span><input class="num" type="number" inputmode="numeric" data-in="num" data-s="w" data-k="eaters.${id}.kcal" value="${e.kcal}"></label>
+      <label class="row"><span class="grow">${t('protDay')}</span><input class="num" type="number" inputmode="numeric" data-in="num" data-s="w" data-k="eaters.${id}.p" value="${e.p}"></label>
+    </div>
+    <div class="chips">${Object.keys(PRESETS).map(k => `<button class="chip" data-a="preset" data-id="${id}" data-v="${k}">${t(k)}</button>`).join('')}</div>`; }).join('') || `<p class="note">${t('needEater')}</p>`}`,
   allergies: a => chips('w', 'allergies', ALLERGENS, a.allergies),
   dislikes: a => `${search()}${dislikePick(a)}`,
   pantry: () => `<p class="label">${t('inPantry', { n: pantryCount() })}</p>${search()}${pantryPick()}`,
@@ -406,13 +464,13 @@ function summary(s, a) {
   const wd = t('wd').split(',');
   switch (s) {
     case 'store': return storeName(a);
-    case 'people': return `${a.adults} ${t('adults').toLowerCase()}${a.kids ? ` · ${a.kids} ${t('kids').toLowerCase()}` : ''}`;
+    case 'people': return `${a.who.filter(id => a.eaters[id]).map(id => eaterName(a, id)).join(', ') || t('none')}${a.kids ? ` · ${a.kids} ${t('kids').toLowerCase()}` : ''}`;
     case 'meals': return `${a.meals.map(m => t('m_' + m)).join(', ') || t('none')} · ${t('daysN', { n: a.days })}`;
     case 'days': return a.prep ? `Meal prep · ${[...a.cookDays].sort().map(k => wd[k]).join(' ')}` : t('noPrep');
     case 'kit': return labels(KIT, a.kit);
     case 'diet': return [label(DIETS, a.diet), ...a.cuisines.map(c => label(CUISINES, c))].join(', ');
     case 'vibe': return [labels(VIBES, a.vibes), t('ex' + (a.explore ?? 1))].join(' · ');
-    case 'target': return a.target.on ? `${num(a.target.kcal)} kcal · ${a.target.p} g` : t('none');
+    case 'target': { const xs = a.who.filter(id => a.eaters[id] && a.eaters[id].kcal > 0).map(id => `${eaterName(a, id)} ${num(a.eaters[id].kcal)} kcal${a.eaters[id].p ? ` · ${a.eaters[id].p} g` : ''}`); return xs.join(', ') || t('none'); }
     case 'allergies': return labels(ALLERGENS, a.allergies);
     case 'dislikes': return a.dislikes.map(id => nm(ING[id].n)).join(', ') || t('none');
     case 'pantry': return t('inPantry', { n: pantryCount() });
@@ -445,7 +503,9 @@ function openWizard(r) {
 
 function generate() {
   const w = ui.wiz, a = w.a, r = S.runs.find(x => x.id === w.run);
+  a.who = (a.who || []).filter(id => a.eaters?.[id]);
   if (!a.meals.length) return toast(t('needMeal'));
+  if (!a.who.length) return toast(t('needEater'));
   Object.assign(r, { a, days: a.days, budget: a.budget, snap: { ...S.pantry }, checked: {}, done: {} });
   const res = P.buildPlan(taste(a), r.start, r.snap);
   r.slots = res.slots;
@@ -474,6 +534,11 @@ function planRuns(when, count) {
   }));
 }
 
+const slotSheet = (r, i) => {
+  const s = r.slots[i], sc = Object.values(s.scales || {});
+  return { id: s.r, servings: s.len * P.people(r.a), scale: sc[0] ?? s.scale ?? 1, mult: s.len * P.slotPortion(s, r.a), slot: i };
+};
+
 const SHEETS = {
   setup: () => {
     const st = ui.setup;
@@ -489,7 +554,7 @@ const SHEETS = {
     <button class="btn" data-a="setupSave">${t('save')}</button>`;
   },
   recipe: () => {
-    const sh = ui.sheet, x = R[sh.id], n = sh.servings || 2, sc = sh.scale || 1, fr = S.lang === 'fr';
+    const sh = ui.sheet, x = R[sh.id], n = sh.servings || 2, sc = sh.scale ?? 1, mult = sh.mult ?? n * sc, fr = S.lang === 'fr';
     const steps = x.s[fr ? 0 : 1] ?? x.s[1];
     const loved = S.taste.love.includes(x.id), noped = S.taste.nope.includes(x.id);
     const meta = [x.c && country(x.c), t('min', { n: x.t }), x.df !== undefined && t('diff' + x.df), t('keeps', { n: x.fd })].filter(Boolean).join(' · ');
@@ -504,13 +569,32 @@ const SHEETS = {
       .map(([l, v, u]) => `<div><b class="tab">${num(v * sc)}${u ? ' ' + u : ''}</b><small>${l}</small></div>`).join('')}</div>
     <p class="label center">${t('perServingCap')}</p>
     <h2 class="sh">${t('ingredients')}<span>${t('servingsN', { n: num(n, 1) })}</span></h2>
-    <div class="group">${x.i.map(([id, q]) => `<div class="row"><span class="grow">${esc(nm(ING[id].n))}</span><span class="label tab">${amount(id, q * sc * n)}</span></div>`).join('')}</div>
+    <div class="group">${x.i.map(([id, q]) => `<div class="row"><span class="grow">${esc(nm(ING[id].n))}</span><span class="label tab">${amount(id, q * mult)}</span></div>`).join('')}</div>
     <p class="foot">${t('basics')}</p>
     <h2 class="sh">${t('steps')}</h2>
     ${fr && !x.s[0] ? `<p class="note">${t('english')}</p>` : ''}
     <ol class="steps">${steps.split('|').map(s => `<li>${esc(s)}</li>`).join('')}</ol>
     ${sh.slot !== undefined ? `<button class="btn ghost" data-a="swap">${I.swap}${t('swap')}</button>` : ''}
     ${x.c ? `<p class="foot">${t('source')}</p>` : ''}`;
+  },
+  eaters: () => {
+    const sh = ui.sheet, base = sh.base === 'w' && ui.wiz ? ui.wiz.a : S.profile;
+    if (sh.edit) {
+      const d = sh.draft || {}, isNew = sh.edit === 'new';
+      return `<h1 class="lt sm">${t(isNew ? 'eaterNew' : 'eaterEdit')}</h1>
+      <div class="group">
+        <label class="row"><span class="grow">${t('eaterName')}</span><input class="txt" type="text" maxlength="24" autocomplete="off" placeholder="${t('eaterNamePh')}" value="${esc(d.name || '')}" data-in="text" data-k="name"></label>
+        <label class="row"><span class="grow">${t('kcalDay')}</span><input class="num" type="number" inputmode="numeric" data-in="num" data-s="eater" data-k="kcal" value="${d.kcal || 0}"></label>
+        <label class="row"><span class="grow">${t('protDay')}</span><input class="num" type="number" inputmode="numeric" data-in="num" data-s="eater" data-k="p" value="${d.p || 0}"></label>
+      </div>
+      <p class="sub">${t('targetHint')}</p>
+      <div class="chips">${Object.keys(PRESETS).map(k => `<button class="chip" data-a="eaterPreset" data-v="${k}">${t(k)}</button>`).join('')}</div>
+      <button class="btn" data-a="eaterSave">${t('save')}</button>
+      ${isNew ? '' : `<div class="group"><button class="row danger" data-a="eaterDelete"><span class="grow">${t('eaterDelete')}</span></button></div>`}`;
+    }
+    return `<h1 class="lt sm">${t('eatersTitle')}</h1><p class="sub">${t('eatersHint')}</p>
+      <div class="group">${eaterList(base).map(id => `<button class="row" data-a="eaterEdit" data-id="${id}"><span class="grow">${esc(eaterName(base, id))}<small>${goalBits(base.eaters[id])}</small></span>${I.chevR}</button>`).join('')}
+      <button class="row" data-a="eaterNew"><span class="grow">${t('eaterAdd')}</span>${I.plus}</button></div>`;
   },
   settings: () => {
     const th = S.theme;
@@ -522,12 +606,17 @@ const SHEETS = {
       <div class="swatches">${Object.entries(TH.ACCENTS).map(([k, hex]) => `<button class="sw-dot ${th.accent === k ? 'on' : ''}" style="--c:${hex}" data-a="accent" data-v="${k}" aria-label="${k}" aria-pressed="${th.accent === k}"></button>`).join('')}</div></div>
     <div class="group">${switchRow('t', 'calm', t('calm'), '', th.calm)}</div>
     <div><h2 class="sh">${t('language')}</h2>${seg('lang', [['fr', 'Français'], ['en', 'English']], S.lang, 'lang')}</div>
+    <div><h2 class="sh">${t('eaters')}</h2><div class="group">
+      ${eaterList(S.profile).map(id => `<div class="row"><span class="grow">${esc(eaterName(S.profile, id))}<small>${goalBits(S.profile.eaters[id])}</small></span></div>`).join('')}
+      <button class="row" data-a="eaters"><span class="grow">${t('manageEaters')}</span>${I.chevR}</button></div></div>
     <div><h2 class="sh">${t('learned')}</h2><div class="group">
       <div class="row"><span class="grow">${t('learnedD', { a: S.taste.love.length, b: S.taste.nope.length })}<small>${topCu || t('learnedHow')}</small></span></div>
       ${S.taste.love.length || S.taste.nope.length ? `<button class="row danger" data-a="forget"><span class="grow">${t('forget')}</span></button>` : ''}</div></div>
-    ${C.enabled ? `<div><h2 class="sh">${t('account')}</h2><div class="group">${ui.user
+    <div><h2 class="sh">${t('account')}</h2><div class="group">${!C.enabled
+      ? `<div class="row"><span class="grow">${t('syncOff')}<small>${t('syncOffD')}</small></span></div>`
+      : ui.user
       ? `<div class="row"><span class="grow">${esc(ui.user.email)}<small>${t('syncOn')}</small></span></div><button class="row danger" data-a="logout"><span class="grow">${t('logout')}</span></button>`
-      : `<button class="row" data-a="login"><span class="grow">${t('signInSync')}<small>${t('localOnly')}</small></span>${I.chevR}</button>`}</div></div>` : ''}
+      : `<button class="row" data-a="login"><span class="grow">${t('signInSync')}<small>${t('localOnly')}</small></span>${I.chevR}</button>`}</div></div>
     <div class="group"><button class="row" data-a="clearPantry"><span class="grow">${t('clearPantry')}</span></button><button class="row danger" data-a="reset"><span class="grow">${t('resetAll')}</span></button></div>
     <p class="foot">${t('about')}</p><p class="foot">${t('creditsD')}</p><p class="foot">Prep Fiction ${VERSION}</p>`;
   },
@@ -564,7 +653,40 @@ const A = {
     const o = scope(d.s); setP(o, d.k, !getP(o, d.k));
   },
   inc: d => { const o = scope(d.s); setP(o, d.k, Math.min(+d.max, Math.max(+d.min, getP(o, d.k) + +d.d))); },
-  preset: d => Object.assign(ui.wiz.a.target, PRESETS[d.v]),
+  preset: d => { const e = ui.wiz.a.eaters?.[d.id]; if (e && PRESETS[d.v]) Object.assign(e, PRESETS[d.v]); },
+  eaterPreset: d => { if (ui.sheet.draft && PRESETS[d.v]) Object.assign(ui.sheet.draft, PRESETS[d.v]); },
+  eaters: d => openSheet('eaters', { base: d?.base === 'w' ? 'w' : 'p' }),
+  eaterNew: () => { const sh = ui.sheet; sh.edit = 'new'; sh.draft = { name: '', kcal: 0, p: 0 }; },
+  eaterEdit: d => { const sh = ui.sheet, base = sh.base === 'w' && ui.wiz ? ui.wiz.a : S.profile; if (!base.eaters[d.id]) return; sh.edit = d.id; sh.draft = structuredClone(base.eaters[d.id]); },
+  eaterSave: () => {
+    const sh = ui.sheet, base = sh.base === 'w' && ui.wiz ? ui.wiz.a : S.profile, d = sh.draft || {};
+    const name = String(d.name || '').trim().slice(0, 24), kcal = Math.max(0, Math.round(+d.kcal || 0)), p = Math.max(0, Math.round(+d.p || 0));
+    if (sh.edit === 'new') {
+      let id = 'e' + Date.now().toString(36);
+      while (base.eaters[id]) id += 'x';
+      base.eaters[id] = { name, kcal, p };
+      if (!base.who.includes(id)) base.who.push(id);
+      if (base !== S.profile) { S.profile.eaters[id] = { name, kcal, p }; if (!S.profile.who.includes(id)) S.profile.who.push(id); }
+    } else if (base.eaters[sh.edit]) {
+      base.eaters[sh.edit] = { name, kcal, p };
+      if (base !== S.profile) S.profile.eaters[sh.edit] = { name, kcal, p };
+    }
+    sh.edit = null; sh.draft = null;
+    save();
+  },
+  eaterDelete: () => {
+    const sh = ui.sheet, base = sh.base === 'w' && ui.wiz ? ui.wiz.a : S.profile, id = sh.edit;
+    if (!id || !base.eaters[id] || !confirm(t('eaterDeleteConfirm'))) return;
+    const drop = o => {
+      delete o.eaters[id]; o.who = o.who.filter(x => x !== id);
+      if (!Object.keys(o.eaters).length) { o.eaters = { e1: { name: '', kcal: 0, p: 0 } }; o.who = ['e1']; }
+      else if (!o.who.length) o.who = [Object.keys(o.eaters)[0]];
+    };
+    drop(base);
+    if (base !== S.profile) drop(S.profile);
+    sh.edit = null; sh.draft = null;
+    save();
+  },
   wnext: () => { const w = ui.wiz; if (w.one) { w.i = 0; w.one = false; } else w.i++; Object.assign(ui, { dir: 1, q: '' }); top(); },
   wback: () => { const w = ui.wiz; if (w.one) { w.i = 0; w.one = false; } else if (w.i === 0) ui.wiz = null; else w.i--; Object.assign(ui, { dir: -1, q: '' }); top(); },
   wgo: d => { Object.assign(ui.wiz, { i: ui.wiz.steps.indexOf(d.v), one: true }); ui.dir = 1; top(); },
@@ -588,8 +710,8 @@ const A = {
   seg: d => { ui[d.k] = d.v; },
   slot: d => {
     if (d.run) ui.run = d.run;
-    const r = curRun(), s = r.slots[+d.i];
-    openSheet('recipe', { id: s.r, servings: s.len * P.people(r.a), scale: s.scale, slot: +d.i });
+    const r = curRun();
+    openSheet('recipe', slotSheet(r, +d.i));
   },
   frec: d => openSheet('recipe', { id: d.id, servings: +d.n, scale: 1 }),
   rec: d => openSheet('recipe', { id: d.id, servings: P.people(S.profile), scale: 1 }),
@@ -598,7 +720,7 @@ const A = {
     if (!P.swap(r.slots, i, taste(r.a), r.snap)) return;
     r.list = P.shopping(r.slots, r.a, r.snap);
     Object.keys(r.checked).forEach(id => { if (!r.list.items.some(x => x.id === id && x.packs)) delete r.checked[id]; });
-    Object.assign(ui.sheet, { id: r.slots[i].r, scale: r.slots[i].scale, k: Date.now() });
+    Object.assign(ui.sheet, { ...slotSheet(r, i), k: Date.now() });
     save();
   },
   love: () => {
@@ -618,9 +740,9 @@ const A = {
   },
   forget: () => { S.taste = { love: [], nope: [], cu: {} }; save(); },
   cooked: d => {
-    const r = curRun(), c = +d.c, ppl = P.people(r.a), sign = r.done[c] ? 1 : -1;
+    const r = curRun(), c = +d.c, sign = r.done[c] ? 1 : -1;
     r.done[c] = !r.done[c];
-    for (const s of r.slots.filter(x => x.cook === c)) for (const [id, q] of R[s.r].i) addPantry(id, sign * q * s.scale * s.len * ppl);
+    for (const s of r.slots.filter(x => x.cook === c)) for (const [id, q] of R[s.r].i) addPantry(id, sign * q * s.len * P.slotPortion(s, r.a));
     save();
   },
   check: d => {
@@ -747,6 +869,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('input', e => {
   const el = e.target, kind = el.dataset.in;
   if (kind === 'q') { ui.q = el.value; ui.elimit = 40; render(); }
+  else if (kind === 'text') { if (ui.sheet?.draft) ui.sheet.draft[el.dataset.k] = el.value; }
   else if (kind === 'num') {
     const v = parseFloat(el.value);
     if (!isNaN(v) && v >= 0) setP(scope(el.dataset.s), el.dataset.k, v);
@@ -794,6 +917,6 @@ splash({
 });
 C.init({
   user: u => { ui.user = u ? { email: u.email } : null; ui.auth = u ? 'in' : 'out'; render(); },
-  data: d => { S = { ...fresh(), ...d }; localStorage.setItem(KEY, JSON.stringify(S)); applyTheme(); render(); },
+  data: d => { S = migrateState({ ...fresh(), ...d }); localStorage.setItem(KEY, JSON.stringify(S)); applyTheme(); render(); },
   empty: () => C.push(S),
 }).catch(e => { console.error(e); ui.auth = 'local'; render(); });

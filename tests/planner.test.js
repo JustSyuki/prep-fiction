@@ -10,9 +10,10 @@ const R = Object.fromEntries(RECIPES.map(r => [r.id, r]));
 for (const r of RECIPES) for (const [id] of r.i) assert.ok(ING[id], `${r.id} : ingrédient inconnu ${id}`);
 
 const base = {
-  store: 'leclerc', adults: 2, kids: 0, meals: ['b', 'l', 's', 'd'], days: 10, prep: true, cookDays: [6, 2],
+  store: 'leclerc', kids: 0, who: ['a'], eaters: { a: { name: 'Alex', kcal: 0, p: 0 } },
+  meals: ['b', 'l', 's', 'd'], days: 10, prep: true, cookDays: [6, 2],
   kit: ['stove', 'oven', 'micro', 'blender', 'airfryer'], diet: 'none', cuisines: [], vibes: [],
-  target: { on: false, kcal: 2300, p: 120 }, allergies: [], dislikes: [], budget: 0,
+  allergies: [], dislikes: [], budget: 0,
 };
 const start = '2027-01-04';
 const mealOf = (slots, m, d) => slots.find(s => s.meal === m && P.covers(s, d));
@@ -38,16 +39,49 @@ for (const s of P.buildPlan(strict, start).slots) {
 
 // objectif : chaque jour tient le cap des calories et des protéines
 for (const [kcal, p] of [[2300, 120], [1800, 140]]) {
-  const a = { ...base, target: { on: true, kcal, p } };
+  const a = { ...base, eaters: { a: { name: 'Alex', kcal, p } } };
   const s = P.buildPlan(a, start).slots;
   for (let d = 0; d < base.days; d++) {
     const meals = base.meals.map(m => mealOf(s, m, d)).filter(Boolean);
-    const gotK = meals.reduce((x, t) => x + R[t.r].k[0] * t.scale, 0);
-    const gotP = meals.reduce((x, t) => x + R[t.r].k[1] * t.scale, 0);
+    const gotK = meals.reduce((x, t) => x + R[t.r].k[0] * t.scales.a, 0);
+    const gotP = meals.reduce((x, t) => x + R[t.r].k[1] * t.scales.a, 0);
     assert.ok(Math.abs(gotK - kcal) <= kcal * 0.05, `jour ${d} : ${Math.round(gotK)} kcal pour un objectif ${kcal}`);
     assert.ok(gotP >= p * 0.98, `jour ${d} : ${Math.round(gotP)} g de protéines pour un objectif ${p}`);
   }
 }
+
+// deux mangeurs avec des objectifs différents : chacun tient le sien
+const duoA = { ...base, who: ['a', 'b'], eaters: { a: { name: 'Alex', kcal: 2500, p: 140 }, b: { name: 'Isa', kcal: 1700, p: 100 } } };
+const duo = P.buildPlan(duoA, start).slots;
+for (let d = 0; d < base.days; d++) {
+  const meals = base.meals.map(m => mealOf(duo, m, d)).filter(Boolean);
+  for (const id of ['a', 'b']) {
+    const t = duoA.eaters[id];
+    const gotK = meals.reduce((x, s) => x + R[s.r].k[0] * s.scales[id], 0);
+    const gotP = meals.reduce((x, s) => x + R[s.r].k[1] * s.scales[id], 0);
+    assert.ok(Math.abs(gotK - t.kcal) <= t.kcal * 0.05, `${id} jour ${d} : ${Math.round(gotK)} kcal pour ${t.kcal}`);
+    assert.ok(gotP >= t.p * 0.98, `${id} jour ${d} : ${Math.round(gotP)} g pour ${t.p}`);
+  }
+}
+const duoStats = P.targetStats(duo, duoA);
+assert.equal(duoStats.length, 2);
+assert.ok(duoStats.every(x => x.ok), 'stats des deux mangeurs OK');
+
+// à chaque course on peut ne prendre qu'un seul mangeur
+const soloA = { ...duoA, who: ['a'] };
+const solo = P.buildPlan(soloA, start).slots;
+assert.ok(solo.every(s => Object.keys(s.scales).join() === 'a'), 'seul le mangeur coché est pris en compte');
+const shopBoth = P.shopping(duo, duoA, {}), shopSolo = P.shopping(solo, soloA, {});
+assert.ok(shopSolo.total < shopBoth.total, `course solo ${shopSolo.total.toFixed(2)} € < duo ${shopBoth.total.toFixed(2)} €`);
+assert.equal(P.people(duoA), 2);
+assert.equal(P.people(soloA), 1);
+// les enfants comptent pour 0,6 portion
+assert.equal(P.slotPortion({ scales: { a: 1 }, len: 1 }, { ...soloA, kids: 2 }), 2.2);
+
+// objectif impossible : l'alerte doit le signaler
+const veganA = { ...base, diet: 'vegan', eaters: { a: { name: 'A', kcal: 2000, p: 140 } } };
+const veganStats = P.targetStats(P.buildPlan(veganA, start).slots, veganA)[0];
+assert.ok(veganStats.pMiss, `objectif protéines vegan 140 g doit être signalé (${Math.round(veganStats.p)} g)`);
 
 // le placard fait baisser la note
 const L1 = P.shopping(slots, base, {});
@@ -64,4 +98,4 @@ const f = P.fromFridge({ eggs: 12 }, base, 2, 1, ['s'], false);
 assert.equal(f.out[0].r, 'boiled');
 assert.equal(f.out.reduce((s, x) => s + x.len, 0), 2);
 
-log(`ok · ${RECIPES.length} recettes · plan 10 j = ${L1.total.toFixed(2)} € · budget serré = ${tight.total.toFixed(2)} €`);
+log(`ok · ${RECIPES.length} recettes · plan 10 j = ${L1.total.toFixed(2)} € · duo = ${shopBoth.total.toFixed(2)} € · solo = ${shopSolo.total.toFixed(2)} € · budget serré = ${tight.total.toFixed(2)} €`);
