@@ -7,7 +7,7 @@ import * as TH from './theme.js';
 import { splash } from './splash.js';
 import { FACTS } from './facts.js';
 
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 const KEY = 'prepfiction.v1';
 const R = Object.fromEntries(RECIPES.map(r => [r.id, r]));
 const STEPS = ['store', 'people', 'meals', 'days', 'kit', 'diet', 'vibe', 'target', 'allergies', 'dislikes', 'pantry', 'budget'];
@@ -266,7 +266,7 @@ function viewPlan() {
     ${saved > 0.005 ? `<p class="saved"><mark>${money(saved)}</mark> ${t('saved')}<small>${t('savedHow', { a: money(L.pantrySaved), b: money(L.storeSaved) })}</small></p>` : ''}
     ${countries ? `<p class="saved">${t('tripN', { n: countries })}</p>` : ''}
   </section>
-  ${over > 0.005 ? `<p class="note warn">${t('over', { x: money(over) })}</p>` : ''}
+  ${over > 0.005 ? `<p class="note warn">${t('over', { x: money(over), s: storeName(r.a) })}</p>` : ''}
   ${stats.filter(s => s.kcalMiss || s.pMiss).map(s => `<p class="note warn">${[s.kcalMiss ? t('targetMissK', { n: esc(eaterName(r.a, s.id)), got: num(Math.round(s.kcal)), want: num(s.kcalTarget) }) : '', s.pMiss ? t('targetMissP', { n: esc(eaterName(r.a, s.id)), got: num(Math.round(s.p)), want: num(s.pTarget) }) : ''].filter(Boolean).join(' ')}</p>`).join('')}
   ${(r.missing || []).length ? `<p class="note warn">${t('noRecipe', { m: r.missing.map(m => t('m_' + m)).join(', ') })}</p>` : ''}
   ${seg('seg', [['days', t('days')], ['sessions', t('sessions')]], ui.seg)}
@@ -575,7 +575,7 @@ const SHEETS = {
     ${fr && !x.s[0] ? `<p class="note">${t('english')}</p>` : ''}
     <ol class="steps">${steps.split('|').map(s => `<li>${esc(s)}</li>`).join('')}</ol>
     ${sh.slot !== undefined ? `<button class="btn ghost" data-a="swap">${I.swap}${t('swap')}</button>` : ''}
-    ${x.c ? `<p class="foot">${t('source')}</p>` : ''}`;
+    ${x.c ? `<p class="foot">${t('source')}</p>` : ''}${x.sr ? `<p class="foot">${t('sourceOrc', { a: esc(x.at || 'Open Recipe Corpus') })}</p>` : ''}`;
   },
   eaters: () => {
     const sh = ui.sheet, base = sh.base === 'w' && ui.wiz ? ui.wiz.a : S.profile;

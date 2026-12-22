@@ -8,6 +8,8 @@ const log = typeof console !== 'undefined' ? console.log : print;
 
 const R = Object.fromEntries(RECIPES.map(r => [r.id, r]));
 for (const r of RECIPES) for (const [id] of r.i) assert.ok(ING[id], `${r.id} : ingrédient inconnu ${id}`);
+assert.ok(RECIPES.length >= 1000, `banque : ${RECIPES.length} recettes (minimum 1000)`);
+assert.ok(RECIPES.filter(r => r.sr && r.at).length >= 500, 'recettes de la banque ouverte avec crédit');
 
 const base = {
   store: 'leclerc', kids: 0, who: ['a'], eaters: { a: { name: 'Alex', kcal: 0, p: 0 } },
@@ -93,9 +95,30 @@ assert.ok(L2.pantrySaved > 0);
 const tight = P.shopping(P.buildPlan({ ...base, budget: 1 }, start).slots, base, {});
 assert.ok(tight.total <= L1.total, `${tight.total} > ${L1.total}`);
 
+// Auchan, 10 jours, budget 80 €, objectif 2300 kcal / 120 g : cible tenue, budget pas doublé, variété
+const auchanA = { ...base, store: 'auchan', meals: ['b', 'l', 'd'], budget: 80, eaters: { a: { name: 'Alex', kcal: 2300, p: 120 } } };
+const auchanSlots = P.buildPlan(auchanA, start).slots;
+const auchanShop = P.shopping(auchanSlots, auchanA, {});
+assert.ok(auchanShop.total <= 80 * 1.1, `Auchan 10 j objectif : ${auchanShop.total.toFixed(2)} € pour 80 €`);
+for (let d = 1; d < auchanA.days; d++) for (const m of auchanA.meals) {
+  const prev = mealOf(auchanSlots, m, d - 1), cur = mealOf(auchanSlots, m, d);
+  assert.ok(prev && cur && prev.r !== cur.r, `Auchan ${m} jour ${d} : ${cur && cur.r} deux jours de suite`);
+}
+for (let d = 0; d < auchanA.days; d++) {
+  const meals = auchanA.meals.map(m => mealOf(auchanSlots, m, d)).filter(Boolean);
+  const gotK = meals.reduce((x, s) => x + R[s.r].k[0] * s.scales.a, 0);
+  const gotP = meals.reduce((x, s) => x + R[s.r].k[1] * s.scales.a, 0);
+  assert.ok(Math.abs(gotK - 2300) <= 2300 * 0.05, `Auchan jour ${d} : ${Math.round(gotK)} kcal`);
+  assert.ok(gotP >= 120 * 0.98 - 0.001, `Auchan jour ${d} : ${gotP.toFixed(1)} g de protéines`);
+}
+// sans objectif, le budget Auchan est tenu simplement
+const simple = P.buildPlan({ ...base, store: 'auchan', meals: ['b', 'l', 'd'], budget: 80 }, start);
+const simpleShop = P.shopping(simple.slots, { ...base, store: 'auchan' }, {});
+assert.ok(simpleShop.total <= 80, `Auchan simple : ${simpleShop.total.toFixed(2)} € pour 80 €`);
+
 // prep sans courses : 12 œufs, 1 personne, 2 jours de snack → œufs durs
 const f = P.fromFridge({ eggs: 12 }, base, 2, 1, ['s'], false);
 assert.equal(f.out[0].r, 'boiled');
 assert.equal(f.out.reduce((s, x) => s + x.len, 0), 2);
 
-log(`ok · ${RECIPES.length} recettes · plan 10 j = ${L1.total.toFixed(2)} € · duo = ${shopBoth.total.toFixed(2)} € · solo = ${shopSolo.total.toFixed(2)} € · budget serré = ${tight.total.toFixed(2)} €`);
+log(`ok · ${RECIPES.length} recettes · plan 10 j = ${L1.total.toFixed(2)} € · duo = ${shopBoth.total.toFixed(2)} € · solo = ${shopSolo.total.toFixed(2)} € · budget serré = ${tight.total.toFixed(2)} € · Auchan 80 € objectif = ${auchanShop.total.toFixed(2)} € · Auchan 80 € simple = ${simpleShop.total.toFixed(2)} €`);

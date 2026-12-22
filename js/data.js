@@ -2,7 +2,9 @@
 // Ingrédient : n [fr, en], a rayon, u unité (g | ml | pc), p taille du paquet, c prix du paquet (€ prix moyen),
 // k nature (meat | fish | dairy | egg | bee | ''), al allergènes.
 // + recettes du monde (js/world.js, généré par tools/build_world.py, CC BY-SA 4.0 UniTools).
+// + banque ouverte (js/bank.js, généré par tools/build_orc.py, CC BY-SA 4.0 Open Recipe Corpus).
 import { CATALOG, WORLD_ING, WORLD } from './world.js';
+import { BANK_CAT, BANK } from './bank.js';
 
 export const STORES = [
   { id: 'leclerc', name: 'E.Leclerc', idx: 0.92 },
@@ -224,6 +226,7 @@ export const ALLERGENS = [
   ['soy', ['Soja', 'Soy']], ['sesame', ['Sésame', 'Sesame']],
 ];
 
-// Catalogue étendu + 461 recettes du monde (ids préfixés "w-" pour ne pas croiser les recettes maison).
-Object.assign(ING, CATALOG, WORLD_ING);
+// Catalogue étendu + 461 recettes du monde (ids "w-") + 1065 recettes de la banque ouverte (ids "o-").
+Object.assign(ING, CATALOG, WORLD_ING, BANK_CAT);
 for (const w of WORLD) RECIPES.push({ ...w, id: 'w-' + w.id });
+for (const b of BANK) RECIPES.push({ ...b, id: 'o-' + b.id });
