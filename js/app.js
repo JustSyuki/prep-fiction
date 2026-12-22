@@ -7,7 +7,7 @@ import * as TH from './theme.js';
 import { splash } from './splash.js';
 import { FACTS } from './facts.js';
 
-const VERSION = '2.5.0';
+const VERSION = '2.6.0';
 const KEY = 'prepfiction.v1';
 const R = Object.fromEntries(RECIPES.map(r => [r.id, r]));
 const STEPS = ['store', 'people', 'meals', 'days', 'kit', 'diet', 'vibe', 'target', 'allergies', 'dislikes', 'pantry', 'budget'];
@@ -18,11 +18,11 @@ const DEFAULTS = {
   kit: ['stove', 'oven', 'micro'], diet: 'none', cuisines: [], vibes: [], explore: 1,
   allergies: [], dislikes: [], budget: 80,
 };
-const COUNTRIES = new Set(RECIPES.map(r => r.c).filter(Boolean)).size;
 
 const fresh = () => ({
   lang: (navigator.language || 'fr').startsWith('fr') ? 'fr' : 'en', profile: structuredClone(DEFAULTS), used: false, pantry: {}, runs: [],
   theme: { name: 'glass', accent: 'pulp', calm: false }, taste: { love: [], nope: [], cu: {} }, recent: [], fact: 0, plate: {},
+  tour: false, assist: { off: false, tips: {} },
 });
 // Anciens profils (adultes + objectif global) -> profils de mangeurs e1..en.
 function migrateProfile(p) {
@@ -47,6 +47,10 @@ function migrateProfile(p) {
 function migrateState(st) {
   st.profile = migrateProfile(st.profile);
   if (!st.plate || typeof st.plate !== 'object' || Array.isArray(st.plate)) st.plate = {};
+  if (!st.assist || typeof st.assist !== 'object') st.assist = { off: false, tips: {} };
+  if (typeof st.assist.off !== 'boolean') st.assist.off = false;
+  if (!st.assist.tips || typeof st.assist.tips !== 'object') st.assist.tips = {};
+  if (typeof st.tour !== 'boolean') st.tour = !!st.tour;
   st.runs = (st.runs || []).map(r => {
     if (r.a) r.a = migrateProfile(r.a);
     if (r.slots) r.slots = r.slots.map(s => (s.scales ? s : { ...s, scales: P.scalesFor(R[s.r], s.meal, r.a) }));
@@ -59,7 +63,8 @@ const save = () => { localStorage.setItem(KEY, JSON.stringify(S)); C.push(S); };
 
 const ui = {
   auth: C.enabled ? 'loading' : 'local', user: null, authErr: '', em: '',
-  tab: 'month', run: null, seg: 'days', fseg: 'tonight', wiz: null, dir: 1, sheet: null, closing: false, setup: null, q: '', toast: '',
+  tab: 'fridge', run: null, seg: 'days', fseg: 'hub', wiz: null, dir: 1, sheet: null, closing: false, setup: null, q: '', toast: '',
+  tour: S.tour ? -1 : 0, bubble: null, tipIdx: 0,
   reg: '', emeal: '', elimit: 40, mine: false,
   fridge: { days: 3, ppl: 2, meals: ['l', 'd'], miss: false, res: null },
   tonight: { meal: 'd', ppl: 1, maxTime: 0, miss: true, limit: 6 },
@@ -110,6 +115,8 @@ const I = Object.fromEntries(Object.entries({
   list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
   fridge: '<rect x="5" y="2" width="14" height="20" rx="3"/><path d="M5 10h14M9 5v2M9 13v3"/>',
+  plate: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/>',
+  basket: '<path d="M4 10h16l-1.5 9h-13ZM8 10l2-6M16 10l-2-6M9 14v2M15 14v2"/>',
   sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
   chevL: '<path d="m15 18-6-6 6-6"/>', chevR: '<path d="m9 18 6-6-6-6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', check: '<path class="ck" d="M20 6 9 17l-5-5"/>',
@@ -169,8 +176,7 @@ function viewMonth() {
   const month = runs[0] ? P.parse(runs[0].start) : new Date();
   const head = `<header class="top"><span class="brand"><img src="icon.svg" alt="" width="28" height="28">Prep Fiction</span><button class="icon-btn" data-a="settings" aria-label="${t('settings')}">${I.sliders}</button></header>
     <h1 class="lt">${cap(month.toLocaleDateString(loc(), { month: 'long', year: 'numeric' }))}</h1>`;
-  const quickActions = `<div class="group"><button class="row" data-a="goTonight"><span class="grow">${t('tonightCard')}<small>${t('tonightCardD')}</small></span>${I.chevR}</button><button class="row" data-a="noShop"><span class="grow">${t('noShop')}<small>${t('noShopD')}</small></span>${I.chevR}</button></div>`;
-  if (!runs.length) return head + empty(t('emptyT'), t('emptyD'), `<button class="btn" data-a="setup">${t('planMonth')}</button>`) + insights() + factCard() + quickActions;
+  if (!runs.length) return head + empty(t('emptyT'), t('emptyD'), `<button class="btn" data-a="setup">${t('planMonth')}</button>`);
   const planned = runs.filter(r => r.list);
   const spent = sum(planned, r => r.list.total);
   const budget = sum(runs, r => r.budget);
@@ -184,7 +190,6 @@ function viewMonth() {
     ${saved > 0.005 ? `<p class="saved"><mark>${money(saved)}</mark> ${t('saved')}</p>` : ''}
   </section>
   ${todayCard()}
-  ${insights()}
   <h2 class="sh">${t('runs')}</h2>
   <div class="group">${runs.map(r => {
     const st = !r.list ? t('stTodo') : r.list.items.every(x => !x.packs || r.checked[x.id]) ? t('stDone') : t('stReady');
@@ -192,8 +197,6 @@ function viewMonth() {
       <span class="grow">${t('run', { n: r.n })}<small>${range(r)} · ${storeName(r.a || S.profile)}</small></span>
       <span class="end"><b class="tab">${money(r.list ? r.list.total : r.budget)}</b><small>${st}</small></span>${I.chevR}</button>`;
   }).join('')}</div>
-  ${factCard()}
-  ${quickActions}
   <button class="btn ghost" data-a="setup">${t('editMonth')}</button>`;
 }
 
@@ -208,23 +211,6 @@ function todayCard() {
     const x = R[r.slots[i].r];
     return `<button class="tcard ${x.ph ? '' : 'np'}" data-a="slot" data-run="${r.id}" data-i="${i}">${photo(x)}<span class="tc-t"><small>${t('m_' + m)}</small>${esc(nm(x.n))}</span></button>`;
   }).join('')}</div>`;
-}
-
-function insights() {
-  const planned = S.runs.filter(r => r.slots);
-  const cards = [];
-  if (planned.length) {
-    const ids = planned.flatMap(r => r.slots.map(s => s.r));
-    const countries = new Set(ids.map(id => R[id]?.c).filter(Boolean)).size;
-    const days = sum(planned, r => r.days);
-    const prot = sum(planned, r => { const st = P.targetStats(r.slots, r.a); return st.length ? sum(st, x => x.p) / st.length * r.days : 0; }) / Math.max(1, days);
-    const serv = sum(planned, r => r.list.servings), spent = sum(planned, r => r.list.total);
-    cards.push([N(Math.round(prot)), ' g', t('ins_prot')], [N(serv ? spent / serv : 0, 'money'), '', t('ins_serving')], [N(countries), '', t('ins_countries')]);
-  } else {
-    cards.push([N(RECIPES.length), '', t('ins_lib')], [N(COUNTRIES), '', t('ins_libc')]);
-  }
-  if (S.taste.love.length) cards.push([N(S.taste.love.length), '', t('ins_love')]);
-  return `<div class="rail ins">${cards.map(([v, u, l]) => `<div class="card mini"><p class="mid">${v}${u}</p><small>${l}</small></div>`).join('')}</div>`;
 }
 
 function factCard() {
@@ -247,15 +233,15 @@ function runSwitch(r) {
 
 function viewPlan() {
   const r = curRun();
-  if (!r) return `<h1 class="lt">${t('tab_plan')}</h1>` + empty(t('noPlanT'), t('noPlanD'), backToMonth());
+  if (!r) return `<header class="subtop"><button class="icon-btn" data-a="tab" data-v="month" aria-label="${t('back')}">${I.chevL}</button><h1 class="lt sm">${t('tab_plan')}</h1></header>` + empty(t('noPlanT'), t('noPlanD'), backToMonth());
   const L = r.list, over = L.total - r.budget, saved = L.pantrySaved + L.storeSaved;
   const stats = P.targetStats(r.slots, r.a);
   const prot = stats.length ? sum(stats, s => s.p) / stats.length : 0;
   const single = stats.length === 1 ? stats[0] : null;
   const protLabel = single?.on && single.pTarget > 0 ? t('proteinDayGoal', { x: num(single.pTarget) + ' g' }) : t('proteinDay');
-  const countries = uniq(r.slots.map(s => R[s.r].c).filter(Boolean)).length;
-  return `${runSwitch(r)}
-  <div><h1 class="lt">${t('run', { n: r.n })}</h1><p class="sub">${range(r)} · ${storeName(r.a)}</p></div>
+  return `<header class="subtop"><button class="icon-btn" data-a="tab" data-v="month" aria-label="${t('back')}">${I.chevL}</button><h1 class="lt sm">${t('run', { n: r.n })}</h1></header>
+  ${runSwitch(r)}
+  <p class="sub">${range(r)} · ${storeName(r.a)}</p>
   <section class="ticket">
     <div class="tk-row"><span class="label">${t('total')}</span><span class="label">${t('budgetOf', { x: money(r.budget) })}</span></div>
     <p class="big">${N(L.total, 'money')}</p>
@@ -266,7 +252,6 @@ function viewPlan() {
     </div>
     ${stats.length > 1 ? `<p class="sub">${stats.map(s => `${esc(eaterName(r.a, s.id))} : ${num(Math.round(s.kcal))}${s.on ? ` / ${num(s.kcalTarget)}` : ''} kcal · ${num(Math.round(s.p))}${s.on && s.pTarget ? ` / ${num(s.pTarget)}` : ''} g`).join(' — ')}</p>` : ''}
     ${saved > 0.005 ? `<p class="saved"><mark>${money(saved)}</mark> ${t('saved')}<small>${t('savedHow', { a: money(L.pantrySaved), b: money(L.storeSaved) })}</small></p>` : ''}
-    ${countries ? `<p class="saved">${t('tripN', { n: countries })}</p>` : ''}
   </section>
   ${over > 0.005 ? `<p class="note warn">${t('over', { x: money(over), s: storeName(r.a) })}</p>` : ''}
   ${stats.filter(s => s.kcalMiss || s.pMiss).map(s => `<p class="note warn">${[s.kcalMiss ? t('targetMissK', { n: esc(eaterName(r.a, s.id)), got: num(Math.round(s.kcal)), want: num(s.kcalTarget) }) : '', s.pMiss ? t('targetMissP', { n: esc(eaterName(r.a, s.id)), got: num(Math.round(s.p)), want: num(s.pTarget) }) : ''].filter(Boolean).join(' ')}</p>`).join('')}
@@ -365,7 +350,7 @@ function viewExplore() {
   list = list.sort((a, b) => love.has(b.id) - love.has(a.id) || !!b.ph - !!a.ph);
   const shown = list.slice(0, ui.elimit);
   const regs = [['', t('allRegions')], ...CUISINES.map(([id, n]) => [id, nm(n)])];
-  return `<header class="top"><h1 class="lt">${t('tab_explore')}</h1></header>
+  return `<header class="subtop"><button class="icon-btn" data-a="fhub" aria-label="${t('back')}">${I.chevL}</button><h1 class="lt sm">${t('tab_explore')}</h1></header>
   ${search()}
   <div class="rail chips-rail">${regs.map(([id, lab]) => `<button class="chip ${ui.reg === id ? 'on' : ''}" data-a="reg" data-v="${id}">${lab}</button>`).join('')}</div>
   ${seg('emeal', [['', t('all')], ['b', t('m_b')], ['l', t('mainDish')], ['s', t('m_s')]], ui.emeal)}
@@ -376,6 +361,7 @@ function viewExplore() {
       ${love.has(r.id) ? `<span class="lv">${I.heart}</span>` : ''}
       <span class="rmeta"><b>${esc(nm(r.n))}</b><small>${r.c ? country(r.c) + ' · ' : ''}${r.t} min</small></span></button>`).join('')}</div>
   ${list.length > shown.length ? `<button class="btn ghost" data-a="more">${t('more')}</button>` : ''}
+  ${factCard()}
   <p class="foot">${t('creditsShort')}</p>`;
 }
 
@@ -431,7 +417,7 @@ function viewTonight() {
   const quick = tonightQuick();
   const kit = S.profile.kit || [];
   const sub = `${t('m_' + f.meal)} · ${f.ppl === 1 ? t('oneServing') : t('servingsN', { n: f.ppl })} · ${f.maxTime ? t('minMax', { n: f.maxTime }) : t('anyTime')} · ${labels(KIT, kit)}`;
-  let h = `<div><h2 class="mid">${t('tonightTitle')}</h2><p class="sub">${t('tonightSub')}</p></div>
+  let h = `<p class="sub">${t('tonightSub')}</p>
   ${seg('meal', [['d', t('m_d')], ['l', t('m_l')], ['b', t('m_b')], ['s', t('m_s')]], f.meal, 'nseg')}
   <section class="card pantry-card">
     <div class="tk-row"><p class="label">${t('whatIHave')}</p><button class="edit-link" data-a="editPantry">${t('edit')}</button></div>
@@ -469,7 +455,7 @@ function viewPlate() {
   } else {
     add = `<div class="quick"><p class="label">${t('plateQuick')}</p><div class="chips">${PLATE_IDS.map(id => `<button class="chip add" data-a="padd" data-id="${id}">${I.plus}${esc(nm(ING[id].n))}</button>`).join('')}</div></div>`;
   }
-  return `<div><h2 class="mid">${t('plateTitle')}</h2><p class="sub">${t('plateSub')}</p></div>
+  return `<p class="sub">${t('plateSub')}</p>
   ${items.length ? `<section class="card hero plate-card">
     <div class="tk-row"><p class="label">${t('plateTotal')}</p><button class="edit-link" data-a="plateClear">${t('plateClear')}</button></div>
     <p class="big">${num(Math.round(macro[0]))}<span class="unit"> kcal</span></p>
@@ -491,19 +477,38 @@ function viewPlate() {
   <p class="foot">${t('plateFoot')}</p>`;
 }
 
+function viewHub() {
+  const n = pantryCount();
+  return `<header class="top"><h1 class="lt">${t('tab_fridge')}</h1><button class="icon-btn" data-a="settings" aria-label="${t('settings')}">${I.sliders}</button></header>
+  <p class="sub">${t('hubSub')}</p>
+  <div class="tiles">
+    <button class="tile" data-a="goTonight"><span class="ti">${I.utensils}</span><span class="tg">${t('tonight')}</span><small>${t('tonightCardD')}</small>${I.chevR}</button>
+    <button class="tile acc" data-a="goPlate"><span class="ti">${I.plate}</span><span class="tg">${t('plateTitle')}</span><small>${t('plateCardD')}</small>${I.chevR}</button>
+  </div>
+  <div class="group">
+    <button class="row" data-a="goPantry"><span class="badge">${I.fridge}</span><span class="grow">${t('myPantry')}${n ? `<small>${t('inPantry', { n })}</small>` : ''}</span>${I.chevR}</button>
+    <button class="row" data-a="noShop"><span class="badge">${I.basket}</span><span class="grow">${t('cookNow')}<small>${t('noShopD')}</small></span>${I.chevR}</button>
+    <button class="row" data-a="goExplore"><span class="badge">${I.globe}</span><span class="grow">${t('hubExplore')}<small>${t('hubExploreD', { n: num(RECIPES.length) })}</small></span>${I.chevR}</button>
+  </div>
+  ${factCard()}`;
+}
+
 function viewFridge() {
   const n = pantryCount();
-  const f = ui.fridge;
-  const head = `<h1 class="lt">${t('tab_fridge')}</h1>${seg('fseg', [['tonight', t('tonight')], ['cook', t('cookNow')], ['pantry', t('pantry')], ['plate', t('plate')]], ui.fseg)}`;
-  if (ui.fseg === 'tonight') return `${head}${viewTonight()}`;
-  if (ui.fseg === 'plate') return `${head}${viewPlate()}`;
-  if (ui.fseg === 'pantry') return `${head}<p class="sub">${n ? t('inPantry', { n }) : t('pantryEmpty')}</p>${search()}<div class="stack" data-key="pantry">${pantryPick()}</div>`;
-  return `${head}
-  <div class="group">${stepper('f', 'days', t('howManyDays'), f.days, 1, 7)}${stepper('f', 'ppl', t('people'), f.ppl, 1, 8)}</div>
-  <div class="chips">${P.MEALS.map(m => chip('f', 'meals', m, t('m_' + m), f.meals.includes(m))).join('')}</div>
-  <div class="group">${switchRow('f', 'miss', t('allowMissing'), '', f.miss)}</div>
+  const f = ui.fseg || 'hub';
+  if (f === 'hub') return viewHub();
+  const titles = { tonight: t('tonight'), cook: t('cookNow'), pantry: t('myPantry'), plate: t('plateTitle') };
+  const head = `<header class="subtop"><button class="icon-btn" data-a="fhub" aria-label="${t('back')}">${I.chevL}</button><h1 class="lt sm">${titles[f] || ''}</h1></header>`;
+  if (f === 'tonight') return `${head}${viewTonight()}`;
+  if (f === 'plate') return `${head}${viewPlate()}`;
+  if (f === 'pantry') return `${head}<p class="sub">${n ? t('inPantry', { n }) : t('pantryEmpty')}</p>${search()}<div class="stack" data-key="pantry">${pantryPick()}</div>`;
+  const c = ui.fridge;
+  return `${head}<p class="sub">${t('noShopD')}</p>
+  <div class="group">${stepper('f', 'days', t('howManyDays'), c.days, 1, 7)}${stepper('f', 'ppl', t('people'), c.ppl, 1, 8)}</div>
+  <div class="chips">${P.MEALS.map(m => chip('f', 'meals', m, t('m_' + m), c.meals.includes(m))).join('')}</div>
+  <div class="group">${switchRow('f', 'miss', t('allowMissing'), '', c.miss)}</div>
   <button class="btn" data-a="fridgeGo">${t('whatCanI')}</button>
-  ${f.res ? fridgeRes(f.res) : ''}`;
+  ${c.res ? fridgeRes(c.res) : ''}`;
 }
 
 function fridgeRes(res) {
@@ -611,6 +616,7 @@ function generate() {
   save();
   Object.assign(ui, { wiz: null, run: r.id, tab: 'plan', seg: 'days', q: '' });
   top();
+  react('r_gen');
 }
 
 // ---------- feuilles ----------
@@ -725,6 +731,7 @@ const SHEETS = {
     <div><h2 class="sh">${t('accent')}</h2>
       <div class="swatches">${Object.entries(TH.ACCENTS).map(([k, hex]) => `<button class="sw-dot ${th.accent === k ? 'on' : ''}" style="--c:${hex}" data-a="accent" data-v="${k}" aria-label="${k}" aria-pressed="${th.accent === k}"></button>`).join('')}</div></div>
     <div class="group">${switchRow('t', 'calm', t('calm'), '', th.calm)}</div>
+    <div class="group">${switchRow('a', 'off', t('assistantOn'), t('assistantD'), !S.assist.off)}<button class="row" data-a="tourReplay"><span class="grow">${t('tourReplay')}</span>${I.chevR}</button></div>
     <div><h2 class="sh">${t('language')}</h2>${seg('lang', [['fr', 'Français'], ['en', 'English']], S.lang, 'lang')}</div>
     <div><h2 class="sh">${t('eaters')}</h2><div class="group">
       ${eaterList(S.profile).map(id => `<div class="row"><span class="grow">${esc(eaterName(S.profile, id))}<small>${goalBits(S.profile.eaters[id])}</small></span></div>`).join('')}
@@ -750,6 +757,63 @@ function closeSheet() {
   setTimeout(() => { ui.sheet = null; ui.closing = false; render(); }, calm() ? 0 : 280);
 }
 
+// ---------- Pip l'assistant + tuto ----------
+const PIP = `<svg class="pip" viewBox="0 0 48 48" aria-hidden="true">
+  <path class="pip-leaf" d="M24 12c0-5 4-8 8-8 0 5-3 8-8 8Z"/>
+  <path class="pip-leaf" d="M24 12c0-4-3-7-7-7 0 4 3 7 7 7Z"/>
+  <circle class="pip-body" cx="24" cy="27" r="15"/>
+  <circle class="pip-eye" cx="18.5" cy="26" r="2"/><circle class="pip-eye" cx="29.5" cy="26" r="2"/>
+  <path class="pip-smile" d="M19 32c2.5 2.6 7.5 2.6 10 0"/>
+  <circle class="pip-cheek" cx="14.5" cy="31" r="2.2"/><circle class="pip-cheek" cx="33.5" cy="31" r="2.2"/>
+</svg>`;
+const TIPS = {
+  hub: ['a_hub'], month: ['a_month'], plan: ['a_plan'], list: ['a_list'], explore: ['a_explore'],
+  tonight: ['a_tonight'], plate: ['a_plate'], pantry: ['a_pantry'], cook: ['a_cook'],
+  wiz: ['a_wiz'], 'sheet:recipe': ['a_recipe'], 'sheet:settings': ['a_settings'],
+};
+const assistCtx = () => (ui.sheet ? 'sheet:' + ui.sheet.type : ui.wiz ? 'wiz' : ui.tab === 'fridge' ? ui.fseg : ui.tab);
+let bubbleTm = 0;
+function bubble(key, vars, ms = 5200) {
+  if (!S.assist || S.assist.off) return;
+  ui.bubble = { key, vars, id: Date.now() };
+  renderAssist();
+  clearTimeout(bubbleTm);
+  bubbleTm = setTimeout(() => { ui.bubble = null; renderAssist(); }, ms);
+}
+const react = key => bubble(key, {}, 4200);
+function renderAssist() {
+  const el = document.getElementById('assist');
+  if (!el) return;
+  const hide = !S.assist || S.assist.off || ui.sheet || ui.wiz || ui.tour >= 0 || ui.auth === 'loading' || (ui.auth === 'out' && !S.guest);
+  el.innerHTML = hide ? '' : `${ui.bubble ? `<div class="abubble" role="status" data-key="b-${ui.bubble.id}"><span>${esc(t(ui.bubble.key, ui.bubble.vars || {}))}</span></div>` : ''}
+    <button class="abtn" data-a="assist" aria-label="${t('assistName')}">${PIP}</button>`;
+}
+// Conseil contextuel la première fois qu'on voit un écran (une fois le tuto fini).
+function afterRender() {
+  if (!S.assist || S.assist.off || !S.tour || ui.sheet || ui.wiz || ui.tour >= 0 || ui.bubble) return;
+  const c = assistCtx(), list = TIPS[c];
+  if (!list || S.assist.tips[c]) return;
+  S.assist.tips[c] = true;
+  save();
+  bubble(list[0], {}, 5600);
+}
+const TOUR = ['tour1', 'tour2', 'tour3', 'tour4'];
+function tourHtml() {
+  if (ui.tour < 0 || ui.wiz || ui.auth === 'loading' || (ui.auth === 'out' && !S.guest)) return '';
+  const i = Math.min(ui.tour, TOUR.length - 1), k = TOUR[i], last = i === TOUR.length - 1;
+  return `<div class="tour-bd"></div>
+  <section class="tour-card" role="dialog" aria-modal="true" aria-label="${t(k + 't')}" data-key="tour-${i}">
+    <div class="tour-pip">${PIP}</div>
+    <div class="tour-dots">${TOUR.map((_, j) => `<i class="${j === i ? 'on' : ''}"></i>`).join('')}</div>
+    <h2 class="lt">${t(k + 't')}</h2>
+    <p class="sub">${t(k + 'b')}</p>
+    <div class="tour-actions">
+      <button class="btn" data-a="${last ? 'tourDone' : 'tourNext'}">${last ? t('tourStart') : t('tourNext')}</button>
+      ${last ? '' : `<button class="link" data-a="tourSkip">${t('tourSkip')}</button>`}
+    </div>
+  </section>`;
+}
+
 // ---------- actions ----------
 function toast(msg) {
   ui.toast = msg;
@@ -766,11 +830,15 @@ function addPantry(id, delta) {
 function applyTheme() { TH.apply(S.theme, S.theme.calm); }
 
 const A = {
-  tab: d => { if (ui.tab !== d.v) { Object.assign(ui, { tab: d.v, q: '' }); top(); } },
+  tab: d => {
+    if (d.v === 'fridge') ui.fseg = 'hub';
+    if (ui.tab !== d.v || d.v === 'fridge') { Object.assign(ui, { tab: d.v, q: '' }); top(); }
+  },
   set: d => setP(scope(d.s), d.k, d['numV'] ? +d.v : d.v),
   tog: d => { const arr = getP(scope(d.s), d.k), v = d['numV'] ? +d.v : d.v, i = arr.indexOf(v); if (i < 0) arr.push(v); else arr.splice(i, 1); },
   sw: d => {
     if (d.s === 't') { S.theme.calm = !S.theme.calm; applyTheme(); save(); return; }
+    if (d.s === 'a') { S.assist.off = !S.assist.off; if (S.assist.off) ui.bubble = null; save(); return; }
     const o = scope(d.s); setP(o, d.k, !getP(o, d.k));
     if (d.s === 'n') ui.tonight.limit = 6;
   },
@@ -867,12 +935,14 @@ const A = {
     r.done[c] = !r.done[c];
     for (const s of r.slots.filter(x => x.cook === c)) for (const [id, q] of R[s.r].i) addPantry(id, sign * q * s.len * P.slotPortion(s, r.a));
     save();
+    if (r.done[c]) react('r_cooked');
   },
   check: d => {
     const r = curRun(), x = r.list.items.find(i => i.id === d.id), qty = x.packs * ING[d.id].p;
     r.checked[d.id] = !r.checked[d.id];
     addPantry(d.id, r.checked[d.id] ? qty : -qty);
     save();
+    if (r.checked[d.id] && Object.values(r.checked).filter(Boolean).length === 1) react('r_check');
   },
   pan: d => { addPantry(d.id, +d.d * ING[d.id].p); ui.fridge.res = null; ui.tonight.limit = 6; save(); },
   fridgeGo: () => { const f = ui.fridge; f.res = P.fromFridge(S.pantry, taste(S.profile), f.days, f.ppl, f.meals, f.miss); },
@@ -886,7 +956,22 @@ const A = {
   nfilters: () => openSheet('filters'),
   editPantry: () => { ui.q = ''; openSheet('pantry'); },
   goPlate: () => { Object.assign(ui, { tab: 'fridge', fseg: 'plate', q: '' }); top(); },
-  padd: d => { if (!ING[d.id]) return; S.plate[d.id] = Math.round(((S.plate[d.id] || 0) + plateDefault(d.id)) * 100) / 100; save(); },
+  fhub: () => { Object.assign(ui, { tab: 'fridge', fseg: 'hub', q: '' }); top(); },
+  goPantry: () => { Object.assign(ui, { tab: 'fridge', fseg: 'pantry', q: '' }); top(); },
+  goExplore: () => { Object.assign(ui, { tab: 'explore', q: '' }); top(); },
+  assist: () => {
+    if (S.assist.off) return;
+    const c = assistCtx(), list = TIPS[c] || TIPS.hub, k = list[ui.tipIdx % list.length];
+    ui.tipIdx++;
+    S.assist.tips[c] = true;
+    save();
+    bubble(k, {}, 5600);
+  },
+  tourNext: () => { ui.tour = Math.min(TOUR.length - 1, (ui.tour < 0 ? 0 : ui.tour) + 1); },
+  tourSkip: () => { ui.tour = -1; S.tour = true; save(); },
+  tourDone: () => { ui.tour = -1; S.tour = true; save(); },
+  tourReplay: () => { Object.assign(ui, { sheet: null, closing: false, tour: 0, bubble: null }); top(); },
+  padd: d => { if (!ING[d.id]) return; const had = S.plate[d.id] > 0; S.plate[d.id] = Math.round(((S.plate[d.id] || 0) + plateDefault(d.id)) * 100) / 100; save(); if (!had) react('r_plate'); },
   premove: d => { delete S.plate[d.id]; save(); },
   plateClear: () => { S.plate = {}; save(); },
   reg: d => { ui.reg = ui.reg === d.v ? '' : d.v; ui.elimit = 40; },
@@ -907,7 +992,7 @@ const A = {
   accent: d => { S.theme.accent = d.v; applyTheme(); save(); },
   lang: d => { S.lang = d.v; save(); },
   clearPantry: () => { if (confirm(t('clearPantry') + ' ?')) { S.pantry = {}; save(); } },
-  reset: () => { if (confirm(t('resetConfirm'))) { localStorage.removeItem(KEY); S = fresh(); applyTheme(); Object.assign(ui, { sheet: null, tab: 'month' }); } },
+  reset: () => { if (confirm(t('resetConfirm'))) { localStorage.removeItem(KEY); S = fresh(); applyTheme(); Object.assign(ui, { sheet: null, tab: 'fridge', fseg: 'hub', tour: 0, bubble: null }); } },
   close: closeSheet,
   signIn: () => authDo(C.signIn),
   signUp: () => authDo(C.signUp),
@@ -922,7 +1007,7 @@ const A = {
     S = fresh();
     localStorage.setItem(KEY, JSON.stringify(S));
     applyTheme();
-    Object.assign(ui, { sheet: null, tab: 'month', wiz: null });
+    Object.assign(ui, { sheet: null, tab: 'fridge', fseg: 'hub', wiz: null, tour: 0, bubble: null });
   },
 };
 
@@ -957,8 +1042,9 @@ const viewAuth = () => `<main class="screen auth" data-key="auth">
 
 // ---------- rendu ----------
 const VIEWS = { month: viewMonth, plan: viewPlan, list: viewList, explore: viewExplore, fridge: viewFridge };
-const TABS = [['month', 'calendar'], ['plan', 'utensils'], ['list', 'list'], ['explore', 'globe'], ['fridge', 'fridge']];
-const appEl = document.getElementById('app'), sheetEl = document.getElementById('sheet');
+const TABS = [['month', 'calendar'], ['fridge', 'utensils'], ['list', 'list']];
+const TAB_OF = { plan: 'month', explore: 'fridge' };
+const appEl = document.getElementById('app'), sheetEl = document.getElementById('sheet'), tourEl = document.getElementById('tour');
 
 function renderToast() {
   const el = document.getElementById('toast');
@@ -973,7 +1059,7 @@ function render() {
   else if (ui.auth === 'out' && !S.guest) html = viewAuth();
   else if (ui.wiz) html = wizard();
   else {
-    const ti = TABS.findIndex(x => x[0] === ui.tab);
+    const ti = TABS.findIndex(x => x[0] === (TAB_OF[ui.tab] || ui.tab));
     html = `<main class="screen" data-key="tab-${ui.tab}">${VIEWS[ui.tab]()}</main>
       <nav class="tabbar" style="--i:${ti};--n:${TABS.length}"><span class="pill"></span>${TABS.map(([id, ic]) => `<button data-a="tab" data-v="${id}" class="${ui.tab === id ? 'on' : ''}" ${ui.tab === id ? 'aria-current="page"' : ''}>${I[ic]}<span>${t('tab_' + id)}</span></button>`).join('')}</nav>`;
   }
@@ -983,9 +1069,13 @@ function render() {
       <section class="panel ${ui.closing ? 'out' : ''}" role="dialog" aria-modal="true" data-key="sh-${ui.sheet.type}-${ui.sheet.k}">
         <header class="sheet-top"><span class="grab"></span><button class="icon-btn" data-a="close" aria-label="${t('close')}">${I.x}</button></header>
         ${SHEETS[ui.sheet.type]()}</section>` : '');
-  document.body.classList.toggle('locked', !!sh);
+  const tr = tourHtml();
+  morph(tourEl, tr);
+  document.body.classList.toggle('locked', !!sh || !!tr);
   countUp();
   renderToast();
+  renderAssist();
+  afterRender();
 }
 
 document.addEventListener('click', async e => {
@@ -1049,10 +1139,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 
 applyTheme();
 render();
-splash({
-  bg: TH.bgOf(S.theme), accent: TH.hex2rgb(TH.ACCENTS[S.theme.accent] || TH.ACCENTS.pulp), dark: TH.isDark(S.theme),
-  word: 'Prep Fiction', tagline: t('tagline'), calm: calm(),
-});
+splash({ word: 'Prep Fiction', tagline: t('tagline'), calm: calm() });
 C.init({
   user: u => { ui.user = u ? { email: u.email } : null; ui.auth = u ? 'in' : 'out'; render(); },
   data: d => { S = migrateState({ ...fresh(), ...d }); localStorage.setItem(KEY, JSON.stringify(S)); applyTheme(); render(); },

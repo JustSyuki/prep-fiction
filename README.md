@@ -9,17 +9,20 @@
 
 ## Ce que ça fait
 
+- **Navigation** : 3 onglets en bas — **Planifier** (Mois, puis le Plan d'une course), **Cuisiner** (hub : Ce soir, Mon assiette, Mon placard, Sans courses, Explorer les recettes), **Courses**.
 - **Mois** : tu choisis 1, 2 ou 3 courses, leurs dates et un budget pour chacune.
 - **Profils de mangeurs** : chaque personne a son prénom et son objectif calories/protéines ; à chaque course, tu coches seulement qui mange (pas obligé de nourrir tout le monde).
 - **Questionnaire par course** : magasin, qui mange, quels repas (p'tit déj, déjeuner, snack, dîner), jours de cuisine et *meal prep mode*, équipement, régime et cuisines, vibe, objectifs par mangeur, allergies, ce que vous n'aimez pas, ce que tu as déjà, budget.
 - **Plan** : les repas jour par jour, les sessions de cuisine, le prix par portion, les calories/protéines par mangeur et ce que tu économises. Si un objectif n'est pas atteignable, l'appli le dit.
-- **Ce soir** (onglet Frigo, aussi accessible depuis Mois) : dis ce que tu as déjà dans le placard ou le frigo, le matériel de ta cuisine, le repas (dîner par défaut), le temps max et les portions. L'appli propose des recettes pour un seul repas : **prêtes à cuisiner** puis **à 1 ingrédient près** (ingrédient manquant indiqué), triées par goûts/temps. Recherche et ajout rapide d'ingrédients, régime, allergies et aversions du profil appliqués ; l'huile est un basique supposé à la maison.
-- **Assiette** (onglet Frigo, ou depuis Ce soir) : pour un repas sans recette reconnue, ajoute tes ingrédients et leurs quantités (500 g de pâtes, 200 g de sauce tomate...) : calories, protéines, glucides, lipides et prix se calculent ingrédient par ingrédient, avec le détail de chaque ligne.
+- **Ce soir** (onglet Cuisiner, carte « Ce soir ») : dis ce que tu as déjà dans le placard ou le frigo, le matériel de ta cuisine, le repas (dîner par défaut), le temps max et les portions. L'appli propose des recettes pour un seul repas : **prêtes à cuisiner** puis **à 1 ingrédient près** (ingrédient manquant indiqué), triées par goûts/temps. Recherche et ajout rapide d'ingrédients, régime, allergies et aversions du profil appliqués ; l'huile est un basique supposé à la maison.
+- **Assiette** (onglet Cuisiner, carte « Mon assiette ») : pour un repas sans recette reconnue, ajoute tes ingrédients et leurs quantités (500 g de pâtes, 200 g de sauce tomate...) : calories, protéines, glucides, lipides et prix se calculent ingrédient par ingrédient, avec le détail de chaque ligne.
 - **Recette** : les portions s'ajustent sur la fiche ; quantités, calories, protéines et coût des ingrédients (d'après le magasin du profil) se recalculent, avec le détail par ingrédient.
 - **1 040 recettes** : 34 maison, 461 recettes du monde (UniTools) et 545 recettes de la banque ouverte (Open Recipe Corpus), dont 362 plats/soupes/salades, 151 snacks/desserts et 32 p'tits déj. Les recettes de la banque ouverte sont traduites en français (l'anglais reste disponible) et auditées : abats et animaux inhabituels, préparations de plusieurs jours, plats trop gras ou trop sucrés, ingrédients génériques ou sans quantité et titres sans leur ingrédient principal sont écartés. En meal prep, chaque bloc alterne 2 à 4 recettes (4 dès qu'un bloc dure 4 jours) pour ne jamais remanger la même deux jours de suite, et chaque recette est servie deux fois au plus ; le planificateur choisit les recettes simples et peu chères qui tiennent les objectifs, et ne propose jamais de changer de magasin.
 - **Liste de courses** rangée par rayon, à cocher et à partager.
 - **Placard automatique** : ce que tu coches entre dans le placard, ce que tu cuisines en sort. Plus besoin de se demander au magasin ce qu'il reste à la maison.
 - **Sans courses** : un meal prep de 1 à 7 jours avec seulement ce que tu as.
+- **Premier lancement** : tuto en 4 écrans (une seule fois, rejouable dans Réglages), puis **Pip**, un petit assistant 2D qui donne un conseil la première fois sur chaque écran et réagit aux actions (plan généré, ingrédient ajouté à l'assiette, premier article coché, session cuisinée). Désactivable dans Réglages.
+- **Intro** : typographie cinétique 2D (« Prep / Fiction. », point jaune, volet accent), sans 3D ; passable d'une touche ; animations réduites respectées.
 - Français et anglais, thème clair et sombre, installable sur iPhone et Android (PWA).
 
 > Les prix sont des **estimations** : un prix moyen par produit multiplié par un indice par enseigne. Ce ne sont pas des relevés en direct. Les valeurs nutritionnelles sont approximatives ; celles des recettes de la banque ouverte sont estimées à partir des ingrédients (huile de friture comptée à 10 % d'absorption, farine, sucre et huile achetés comme le reste). Les recettes de la banque ouverte sont traduites automatiquement depuis l'anglais.
@@ -60,6 +63,7 @@ Chaque `git push` redéploie le site automatiquement.
 | [`js/planner.js`](js/planner.js) | Choix des recettes, sessions de cuisine, respect du budget, liste, économies, idées « Ce soir » (un repas avec le placard et le matériel) |
 | [`js/app.js`](js/app.js) | Écrans et interactions |
 | [`js/i18n.js`](js/i18n.js) | Tous les textes FR/EN |
+| [`js/splash.js`](js/splash.js) | Intro typographique 2D |
 | [`js/cloud.js`](js/cloud.js) | Comptes et synchro Firebase (un document par compte) |
 | [`css/app.css`](css/app.css) | Styles |
 | [`sw.js`](sw.js) | Hors ligne : réseau d'abord, cache sinon |
