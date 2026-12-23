@@ -3,8 +3,23 @@ import { ING, RECIPES, STORES } from './data.js';
 import { NUTRI, PIECE } from './nutrition.js';
 
 export const MEALS = ['b', 'l', 's', 'd'];
+// Cache pour allowed() : clé = id de recette + profil
+const ALLOWED_CACHE = new Map();
+function allowedCached(r, a) {
+  const key = r.id + '|' + JSON.stringify(a);
+  let v = ALLOWED_CACHE.get(key);
+  if (v === undefined) { v = allowed(r, a); ALLOWED_CACHE.set(key, v); }
+  return v;
+}
 const SHARE = { b: 0.25, l: 0.35, s: 0.1, d: 0.3 };
 const R = Object.fromEntries(RECIPES.map(r => [r.id, r]));
+// Pré-calcul des recettes par type de repas
+const BY_MEAL = { b: [], l: [], s: [], d: [] };
+for (const r of RECIPES) {
+  if (r.m === 'b') BY_MEAL.b.push(r);
+  else if (r.m === 's') BY_MEAL.s.push(r);
+  else if (r.m === 'ld') { BY_MEAL.l.push(r); BY_MEAL.d.push(r); }
+}
 
 export const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -199,7 +214,7 @@ function ctxOf(slots, pantry) {
 function pick(s, a, ctx, exclude = []) {
   const idx = storeIdx(a.store);
   const keep = lastDay(s) - s.cook;
-  const pool = RECIPES.filter(r => fitsMeal(r, s.meal) && allowed(r, a) && !exclude.includes(r.id));
+  const pool = BY_MEAL[s.meal].filter(r => allowedCached(r, a) && !exclude.includes(r.id));
   if (!pool.length) return null;
   const mealUse = ctx.usedMeal[s.meal] || {};
   const notLast = pool.filter(r => r.id !== ctx.last[s.meal]); // pas deux jours de suite la même
@@ -245,7 +260,7 @@ function pick(s, a, ctx, exclude = []) {
       for (const [id] of r.i) if (!ctx.bought.has(id) && !((ctx.pantry[id] || 0) > 0)) packs += ING[id].c;
       v -= packs * idx * (ctx.packW ?? 0.9);
     }
-    if (targets.length) v += targets.reduce((x, t) => x + macroFit(r, s.meal, a, t), 0) / targets.length; // calories et protéines : exigeant
+    if (targets.length) v += targets.reduce((x, t) => x + macroFit(r, s.meal, a, t), 0) / targets.length * 4; // calories et protéines : prioritaire
     if (ctx.budgetMode) v += (r.k[1] / Math.max(0.1, servingCost(r, idx))) * 2.2; // budget serré : protéines par euro
     // ce que l'appli a appris de toi
     if (a.love && a.love.includes(r.id)) v += 5;
@@ -326,7 +341,7 @@ export function buildPlan(a, start, pantry = {}) {
   // Encore au-dessus du budget : essayer un départ plus économe, puis des plafonds par portion.
   const servings = Math.max(1, a.days * MEALS.filter(m => a.meals.includes(m)).length * people(a));
   const per = a.budget / servings;
-  const tries = [[0, { costW: 8, packW: 2 }], [0, { budgetMode: true, costW: 0.8, packW: 0.4 }], ...([0.95, 0.85, 0.75, 0.65, 0.55, 0.45, 0.35, 0.25].map(f => [per * f, {}]))];
+  const tries = [[0, { costW: 8, packW: 2 }], [0, { budgetMode: true, costW: 0.8, packW: 0.4 }], [0, { costW: 0.3, packW: 0.1 }], [0, { budgetMode: true, costW: 0.3, packW: 0.1 }], ...([0.8, 0.5, 0.3].map(f => [per * f, {}]))];
   // Score unique : le coût, une grosse pénalité au-dessus du budget, et la valeur des objectifs manqués.
   // Un plan à 100 € avec un peu moins de protéines passe avant un plan à 318 € parfait.
   const score = x => x.total + OW * Math.max(0, x.total - a.budget) + VW * x.miss;
@@ -361,17 +376,24 @@ function enforceTargets(slots, a, cap = 0) {
   });
   const pools = slots.map(s => {
     const keep = lastDay(s) - s.cook;
-    let all = RECIPES.filter(r => fitsMeal(r, s.meal) && allowed(r, a) && (s.freeze || r.fd >= keep) && tracked.every(([, t]) => kcalOk(r, s.meal, a, t)));
+    let all = BY_MEAL[s.meal].filter(r => allowedCached(r, a) && (s.freeze || r.fd >= keep) && tracked.every(([, t]) => kcalOk(r, s.meal, a, t)));
     if (cap) {
       const cheap = all.filter(r => servingCost(r, idx) <= cap);
       if (cheap.length) all = cheap;
     }
     const cost = r => servingCost(r, idx);
-    const cheap50 = [...all].sort((x, y) => cost(x) - cost(y)).slice(0, 60);
-    const dense45 = [...all].sort((x, y) => (y.k[1] / Math.max(0.3, cost(y))) - (x.k[1] / Math.max(0.3, cost(x)))).slice(0, 45);
-    return [...new Map([...cheap50, ...dense45].map(r => [r.id, r])).values()];
+    const cheap50 = [...all].sort((x, y) => cost(x) - cost(y)).slice(0, 10);
+    const dense45 = [...all].sort((x, y) => (y.k[1] / Math.max(0.3, cost(y))) - (x.k[1] / Math.max(0.3, cost(x)))).slice(0, 5);
+    // macro-first : recettes dont les calories sont proches de l'objectif du repas
+    const macro30 = [...all].sort((x, y) => {
+      const want = mealTarget(a, s.meal, tracked[0]?.[1]);
+      const xErr = want ? Math.abs(x.k[0] - want.kcal) / want.kcal : 0;
+      const yErr = want ? Math.abs(y.k[0] - want.kcal) / want.kcal : 0;
+      return xErr - yErr;
+    }).slice(0, 5);
+    return [...new Map([...cheap50, ...dense45, ...macro30].map(r => [r.id, r])).values()];
   });
-  for (let iter = 0; iter < 80; iter++) {
+  for (let iter = 0; iter < 10; iter++) {
     let worst = null, low = 1;
     for (let d = 0; d < a.days; d++) for (const [id, t] of guarded) {
       const m = days[d][id];
@@ -485,7 +507,7 @@ function fitBudget(slots, a, pantry, opts = {}) {
   };
   const pools = slots.map(s => {
     const keep = lastDay(s) - s.cook;
-    const base = RECIPES.filter(r => fitsMeal(r, s.meal) && allowed(r, a) && (r.fd >= keep || s.freeze));
+    const base = BY_MEAL[s.meal].filter(r => allowedCached(r, a) && (r.fd >= keep || s.freeze));
     // budget serré : on ouvre tout le catalogue (le score arbitre coût / objectifs)
     let all = hasT && !opts.budgetMode ? base.filter(r => macroOk(r, s.meal, a)) : base;
     if (!all.length) all = base;
@@ -494,10 +516,17 @@ function fitBudget(slots, a, pantry, opts = {}) {
       if (cheap.length) all = cheap;
     }
     all.sort((x, y) => servingCost(x, idx) - servingCost(y, idx));
-    if (!hasT) return all.slice(0, 90);
-    const list = all.slice(0, 95);
-    const dense = [...all].sort((x, y) => (y.k[1] / Math.max(0.15, servingCost(y, idx))) - (x.k[1] / Math.max(0.15, servingCost(x, idx)))).slice(0, 45);
-    return [...new Map([...list, ...dense].map(r => [r.id, r])).values()];
+    if (!hasT) return all.slice(0, 10);
+    const list = all.slice(0, 10);
+    const dense = [...all].sort((x, y) => (y.k[1] / Math.max(0.15, servingCost(y, idx))) - (x.k[1] / Math.max(0.15, servingCost(x, idx)))).slice(0, 5);
+    // macro-first : recettes dont les calories sont proches de l'objectif du repas
+    const macro = [...all].sort((x, y) => {
+      const want = mealTarget(a, s.meal, tracked[0]?.[1]);
+      const xErr = want ? Math.abs(x.k[0] - want.kcal) / want.kcal : 0;
+      const yErr = want ? Math.abs(y.k[0] - want.kcal) / want.kcal : 0;
+      return xErr - yErr;
+    }).slice(0, 5);
+    return [...new Map([...list, ...dense, ...macro].map(r => [r.id, r])).values()];
   });
   const evalMove = (i, r) => {
     const s = slots[i];
@@ -581,7 +610,7 @@ function fitBudget(slots, a, pantry, opts = {}) {
   // 2) réchauffages : on accepte des échanges un peu moins bons pour sortir des impasses
   let seed = 0x9e3779b9;
   const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  const ROUNDS = 5, STEPS = 4000;
+  const ROUNDS = 1, STEPS = 500;
   for (let round = 0; round < ROUNDS && !done(); round++) {
     restore(bestSnap);
     let stale = 0;
@@ -620,7 +649,7 @@ function ensureVariety(slots, a, pantry = {}) {
   let curMiss = tracked ? targetMiss(slots, a) : 0;
   const trySlot = (hit) => {
     const keep = lastDay(hit) - hit.cook;
-    const cands = RECIPES.filter(r => r.id !== hit.r && fitsMeal(r, hit.meal) && allowed(r, a)
+    const cands = BY_MEAL[hit.meal].filter(r => r.id !== hit.r && allowedCached(r, a)
       && (r.fd >= keep || hit.freeze)
       && (counted.get(r.id) || 0) < 2
       && !slots.some(x => x !== hit && x.r === r.id && (adjacentTo(x, hit) || overlaps(x, hit))))
@@ -738,7 +767,7 @@ export function fromFridge(pantry, a, days, ppl, meals, allowMissing) {
   for (const meal of MEALS.filter(m => meals.includes(m))) {
     let d = 0, last = null;
     while (d < days) {
-      const options = RECIPES.filter(r => fitsMeal(r, meal) && allowed(r, a)).map(r => {
+      const options = BY_MEAL[meal].filter(r => allowedCached(r, a)).map(r => {
         const miss = r.i.filter(([id, q]) => (left[id] || 0) < q * ppl - 1e-6).map(([id]) => id);
         const have = r.i.filter(([id]) => !miss.includes(id));
  const cov = Math.min(days - d, r.fd + 1, 3, ...have.map(([id, q]) => Math.floor((left[id] || 0) / (q * ppl) + 1e-6)));
@@ -763,8 +792,8 @@ export function tonight(pantry, a, opts = {}) {
   const maxTime = +opts.maxTime || 0, allowMissing = opts.allowMissing !== false;
   const have = pantry || {};
   const ready = [], almost = [];
-  for (const r of RECIPES) {
-    if (!fitsMeal(r, meal) || !allowed(r, a) || (maxTime && r.t > maxTime)) continue;
+  for (const r of BY_MEAL[meal]) {
+    if (!allowedCached(r, a) || (maxTime && r.t > maxTime)) continue;
     const needs = new Map();
     for (const [id, q] of r.i) {
       if (id === 'oil') continue;

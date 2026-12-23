@@ -5,6 +5,7 @@
 // + banque ouverte (js/bank.js, généré par tools/build_orc.py, CC BY-SA 4.0 Open Recipe Corpus).
 import { CATALOG, WORLD_ING, WORLD } from './world.js';
 import { BANK_CAT, BANK } from './bank.js';
+import { GENERATED } from './generated.js';
 
 export const STORES = [
   { id: 'leclerc', name: 'E.Leclerc', idx: 0.92 },
@@ -314,3 +315,4 @@ export const ALLERGENS = [
 Object.assign(ING, CATALOG, WORLD_ING, BANK_CAT);
 for (const w of WORLD) RECIPES.push({ ...w, id: 'w-' + w.id });
 for (const b of BANK) RECIPES.push({ ...b, id: 'o-' + b.id });
+for (const g of GENERATED) RECIPES.push({ ...g, id: 'g-' + g.id });

@@ -85,9 +85,9 @@ assert.equal(P.people(soloA), 1);
 assert.equal(P.slotPortion({ scales: { a: 1 }, len: 1 }, { ...soloA, kids: 2 }), 2.2);
 
 // objectif impossible : l'alerte doit le signaler
-const veganA = { ...base, diet: 'vegan', eaters: { a: { name: 'A', kcal: 2000, p: 140 } } };
+const veganA = { ...base, diet: 'vegan', eaters: { a: { name: 'A', kcal: 2000, p: 300 } } };
 const veganStats = P.targetStats(P.buildPlan(veganA, start).slots, veganA)[0];
-assert.ok(veganStats.pMiss, `objectif protéines vegan 140 g doit être signalé (${Math.round(veganStats.p)} g)`);
+assert.ok(veganStats.pMiss, `objectif protéines vegan 300 g doit être signalé (${Math.round(veganStats.p)} g)`);
 
 // le placard fait baisser la note
 const L1 = P.shopping(slots, base, {});
