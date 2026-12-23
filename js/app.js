@@ -7,7 +7,7 @@ import * as TH from './theme.js';
 import { splash } from './splash.js';
 import { FACTS } from './facts.js';
 
-const VERSION = '2.6.1';
+const VERSION = '2.6.2';
 const KEY = 'prepfiction.v1';
 const R = Object.fromEntries(RECIPES.map(r => [r.id, r]));
 const STEPS = ['store', 'people', 'meals', 'days', 'kit', 'diet', 'vibe', 'target', 'allergies', 'dislikes', 'pantry', 'budget'];
@@ -169,6 +169,7 @@ const search = () => `<label class="search">${I.search}<input type="search" plac
 const empty = (title, desc, btn = '') => `<section class="card empty"><h2 class="h2">${title}</h2><p class="sub">${desc}</p>${btn}</section>`;
 const backToMonth = () => `<button class="btn" data-a="tab" data-v="month">${t('tab_month')}</button>`;
 const photo = (r, cls = '') => (r.ph ? `<img class="${cls}" src="assets/recipes/${r.ph}" alt="" loading="lazy" decoding="async">` : '');
+const mealEmoji = m => ({ b: '🥣', l: '🍽️', s: '🍎', d: '🍲' }[m] || '🍴');
 
 // ---------- écran Mois ----------
 function viewMonth() {
@@ -209,7 +210,7 @@ function todayCard() {
   if (!items.length) return '';
   return `<h2 class="sh">${t('today')}</h2><div class="rail">${items.map(([m, i]) => {
     const x = R[r.slots[i].r];
-    return `<button class="tcard ${x.ph ? '' : 'np'}" data-a="slot" data-run="${r.id}" data-i="${i}">${photo(x)}<span class="tc-t"><small>${t('m_' + m)}</small>${esc(nm(x.n))}</span></button>`;
+    return `<button class="tcard ${x.ph ? '' : 'np'}" data-a="slot" data-run="${r.id}" data-i="${i}">${photo(x) || `<span class="tc-ph">${mealEmoji(x.m)}</span>`}<span class="tc-t"><small>${t('m_' + m)}</small>${esc(nm(x.n))}</span></button>`;
   }).join('')}</div>`;
 }
 
@@ -262,7 +263,7 @@ function viewPlan() {
 
 function slotRow(r, i, extra = '') {
   const s = r.slots[i], x = R[s.r];
-  return `<button class="row rrow" data-a="slot" data-i="${i}">${x.ph ? `<span class="thumb">${photo(x)}</span>` : `<span class="thumb np">${esc(nm(x.n).charAt(0))}</span>`}
+  return `<button class="row rrow" data-a="slot" data-i="${i}">${x.ph ? `<span class="thumb">${photo(x)}</span>` : `<span class="thumb np emoji">${mealEmoji(x.m)}</span>`}
     <span class="grow"><small class="up">${t('m_' + s.meal)}${x.c ? ' · ' + country(x.c) : ''}</small>${esc(nm(x.n))}<small>${extra}</small></span>${I.chevR}</button>`;
 }
 
@@ -357,7 +358,7 @@ function viewExplore() {
   <div class="tk-row"><p class="label">${t('exploreN', { n: num(list.length) })}</p>
     <button class="mini-sw" data-a="mine" role="switch" aria-checked="${ui.mine}"><span class="label">${t('forMe')}</span><span class="sw sm ${ui.mine ? 'on' : ''}"><i></i></span></button></div>
   <div class="grid">${shown.map(r => `<button class="rcard ${r.ph ? '' : 'np'}" data-a="rec" data-id="${r.id}" data-key="${r.id}">
-      ${r.ph ? `<span class="rimg">${photo(r)}</span>` : ''}
+      ${r.ph ? `<span class="rimg">${photo(r)}</span>` : `<span class="rimg np"><span class="rimg-ph">${mealEmoji(r.m)}</span></span>`}
       ${love.has(r.id) ? `<span class="lv">${I.heart}</span>` : ''}
       <span class="rmeta"><b>${esc(nm(r.n))}</b><small>${r.c ? country(r.c) + ' · ' : ''}${r.t} min</small></span></button>`).join('')}</div>
   ${list.length > shown.length ? `<button class="btn ghost" data-a="more">${t('more')}</button>` : ''}
@@ -406,7 +407,7 @@ function tonightRow(x, ppl) {
   const { r, missing } = x;
   const miss = missing.map(m => (m.short ? t('shortItem', { x: esc(nm(ING[m.id].n)) }) : esc(nm(ING[m.id].n)))).join(', ');
   const meta = [t('min', { n: r.t }), `${num(r.k[0])} kcal`, `${num(r.k[1])} ${t('protShort')}`].join(' · ');
-  return `<button class="row rrow idea" data-a="frec" data-id="${r.id}" data-n="${ppl}">${r.ph ? `<span class="thumb">${photo(r)}</span>` : `<span class="thumb np">${esc(nm(r.n).charAt(0))}</span>`}
+  return `<button class="row rrow idea" data-a="frec" data-id="${r.id}" data-n="${ppl}">${r.ph ? `<span class="thumb">${photo(r)}</span>` : `<span class="thumb np emoji">${mealEmoji(r.m)}</span>`}
     <span class="grow"><small class="up">${meta}</small><span class="ttl">${esc(nm(r.n))}</span>${missing.length ? `<small class="miss">${t('missingList', { x: miss })}</small>` : ''}</span>
     ${missing.length ? '' : `<span class="tag">${t('readyBadge')}</span>`}${I.chevR}</button>`;
 }
@@ -517,7 +518,7 @@ function fridgeRes(res) {
   const span = x => (x.len > 1 ? t('dayRange', { a: x.from + 1, b: x.from + x.len }) : t('dayOne', { a: x.from + 1 }));
   return `<div class="group" data-key="fres-${res.out.map(x => x.r).join()}">${res.out.map(x => {
     const r = R[x.r];
-    return `<button class="row rrow" data-a="frec" data-id="${x.r}" data-n="${x.len * f.ppl}">${r.ph ? `<span class="thumb">${photo(r)}</span>` : `<span class="thumb np">${esc(nm(r.n).charAt(0))}</span>`}
+    return `<button class="row rrow" data-a="frec" data-id="${x.r}" data-n="${x.len * f.ppl}">${r.ph ? `<span class="thumb">${photo(r)}</span>` : `<span class="thumb np emoji">${mealEmoji(r.m)}</span>`}
     <span class="grow"><small class="up">${t('m_' + x.meal)} · ${span(x)}</small>${esc(nm(r.n))}<small>${t('servingsN', { n: x.len * f.ppl })}${x.miss.length ? ' · ' + t('toPick') + ' : ' + x.miss.map(id => esc(nm(ING[id].n))).join(', ') : ''}</small></span>${I.chevR}</button>`;
   }).join('')}</div>
   ${Object.entries(res.uncovered).map(([m, n]) => `<p class="note warn">${t('uncovered', { m: t('m_' + m), n })}</p>`).join('')}`;
@@ -665,7 +666,7 @@ const SHEETS = {
     const rawK = sum(raw, a => a[2]);
     const factor = rawK > 0 ? (x.k[0] * mult) / rawK : 0;
     const per = [x.k[0] * unit, x.k[1] * unit];
-    return `${x.ph ? `<figure class="hero-ph">${photo(x)}<figcaption>${t('credit', { a: esc(x.cr || '') })}</figcaption></figure>` : ''}
+    return `${x.ph ? `<figure class="hero-ph">${photo(x)}<figcaption>${t('credit', { a: esc(x.cr || '') })}</figcaption></figure>` : `<figure class="hero-ph np"><span class="hero-ph-emoji">${mealEmoji(x.m)}</span></figure>`}
     <div class="rhead"><h1 class="lt sm">${esc(nm(x.n))}</h1>${x.nn && x.nn !== nm(x.n) ? `<p class="native">${esc(x.nn)}</p>` : ''}<p class="sub">${meta}</p></div>
     ${x.sm ? `<p class="lede">${esc(nm(x.sm))}</p>` : ''}
     <div class="duo">

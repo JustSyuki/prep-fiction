@@ -340,7 +340,7 @@ export function buildPlan(a, start, pantry = {}) {
 
 // Poids du budget et des objectifs dans le choix final : 1 € au-dessus du budget coûte 3,
 // et un écart d'objectif (fraction manquée par jour et par mangeur) coûte VW.
-const OW = 50, VW = 10;
+const OW = 5, VW = 50;
 
 // Objectif strict : si un jour manque de protéines, remplace un plat par une recette plus dense
 // qui garde les calories du jour dans la cible (pour chaque mangeur). Le budget passe après.
