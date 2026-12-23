@@ -199,6 +199,29 @@ export const RECIPES = [
   { id: 'creamchicken', m: 'ld', n: ['Poulet crème, champignons et épinards', 'Creamy chicken, mushrooms and spinach'], t: 25, fd: 3, ap: ['stove'], cu: 'fr', v: ['onepan'], k: [430, 42, 6, 26],
     i: [['chicken', 150], ['mushroom', 100], ['cream', 50], ['spinach', 60], ['garlic', 5]],
     s: ['Saisis le poulet, réserve.|Fais revenir ail et champignons, ajoute épinards et crème.|Remets le poulet, 5 min à feu doux.', 'Sear the chicken, set aside.|Cook garlic and mushrooms, add spinach and cream.|Return the chicken, 5 min on low heat.'] },
+
+  // Économiques et riches en protéines (lentilles, œufs, fromage blanc) : aident à tenir budget et objectifs.
+  { id: 'lentilonion', m: 'ld', n: ['Lentilles mijotées aux oignons', 'Lentils simmered with onions'], t: 25, fd: 5, ap: ['stove'], cu: 'fr', v: ['batch', 'onepan', 'fiber'], k: [492, 31, 78, 7],
+    i: [['lentils', 120], ['onion', 50], ['garlic', 5], ['oil', 5]],
+    s: ['Fais revenir l’oignon émincé et l’ail dans l’huile.|Ajoute les lentilles, 400 ml d’eau et du thym, 20 min à feu doux.|Sale en fin de cuisson, laisse épaissir.', 'Soften sliced onion and garlic in the oil.|Add the lentils, 400 ml water and thyme, simmer 20 min.|Salt at the end and let it thicken.'] },
+  { id: 'lentiltomato', m: 'ld', n: ['Lentilles à la tomate', 'Tomato lentils'], t: 25, fd: 5, ap: ['stove'], cu: 'med', v: ['batch', 'onepan', 'fiber'], k: [499, 31, 79, 7],
+    i: [['lentils', 120], ['crushed', 80], ['onion', 40], ['oil', 5]],
+    s: ['Fais revenir l’oignon dans l’huile.|Ajoute lentilles, tomates concassées et 300 ml d’eau, 20 min à feu doux.|Rectifie l’assaisonnement.', 'Soften the onion in the oil.|Add lentils, chopped tomatoes and 300 ml water, simmer 20 min.|Adjust the seasoning.'] },
+  { id: 'lentilegg', m: 'ld', n: ['Lentilles, œuf mollet et épinards', 'Lentils, soft-boiled egg and spinach'], t: 25, fd: 4, ap: ['stove'], cu: 'fr', v: ['batch', 'fiber'], k: [461, 31, 60, 12],
+    i: [['lentils', 90], ['eggs', 1], ['spinach', 60], ['onion', 40], ['oil', 5]],
+    s: ['Cuis les lentilles 18 min avec l’oignon.', 'Ajoute les épinards 3 min avant la fin, puis l’huile.', 'Cuis l’œuf 6 min, écale-le et pose-le sur les lentilles.', 'Cook the lentils with the onion for 18 min.', 'Stir in the spinach 3 min before the end, then the oil.', 'Boil the egg 6 min, peel it and set it on the lentils.'] },
+  { id: 'lentilbread', m: 'ld', n: ['Lentilles, œuf et pain complet', 'Lentils, egg and wholemeal bread'], t: 25, fd: 4, ap: ['stove'], cu: 'fr', v: ['batch', 'fiber'], k: [551, 33, 79, 13],
+    i: [['lentils', 90], ['eggs', 1], ['bread', 40], ['carrot', 50], ['oil', 5]],
+    s: ['Cuis les lentilles 18 min avec la carotte râpée.', 'Ajoute l’huile, sale et poivre.', 'Sers avec l’œuf dur et une tranche de pain complet.', 'Cook the lentils with the grated carrot for 18 min.', 'Add the oil, salt and pepper.', 'Serve with a boiled egg and a slice of wholemeal bread.'] },
+  { id: 'milkfb', m: 'b', n: ['Porridge lait, fromage blanc et miel', 'Milk, fromage frais and honey porridge'], t: 8, fd: 3, ap: ['stove|micro'], cu: 'fr', v: ['batch'], k: [462, 29, 59, 12],
+    i: [['fromblanc', 200], ['milk', 200], ['oats', 50], ['honey', 10]],
+    s: ['Cuis l’avoine dans le lait 4 min en remuant.', 'Laisse tiédir, puis ajoute le fromage blanc et le miel.', 'Rechauffe à peine le matin : le fromage blanc ne doit pas bouillir.', 'Cook the oats in the milk for 4 min, stirring.', 'Let it cool a little, then stir in the fromage frais and honey.', 'Warm gently in the morning: the fromage frais must not boil.'] },
+  { id: 'oatfb', m: 'b', n: ['Overnight oats fromage blanc et cacahuète', 'Fromage frais peanut overnight oats'], t: 5, fd: 4, ap: [], cu: '', v: ['batch', 'fiber'], k: [543, 34, 57, 20],
+    i: [['oats', 50], ['milk', 250], ['fromblanc', 200], ['pb', 15]],
+    s: ['Mélange avoine, lait et fromage blanc dans un bocal.', 'Ajoute le beurre de cacahuète et mélange grossièrement.', 'Ferme et laisse une nuit au frigo.', 'Mix oats, milk and fromage frais in a jar.', 'Add the peanut butter and stir roughly.', 'Close and leave in the fridge overnight.'] },
+  { id: 'fbbanana', m: 's', n: ['Fromage blanc et banane', 'Fromage frais and banana'], t: 3, fd: 1, ap: [], cu: '', v: [], k: [239, 17, 31, 5],
+    i: [['fromblanc', 200], ['banana', 100]],
+    s: ['Verse le fromage blanc dans un bol.', 'Ajoute la banane en rondelles.', 'Spoon the fromage frais into a bowl.', 'Top with sliced banana.'] },
 ];
 
 export const KIT = [
