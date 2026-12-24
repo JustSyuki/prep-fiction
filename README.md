@@ -26,7 +26,7 @@
   <tr>
     <td align="center" width="33%"><img src="docs/ce-soir.jpg" alt="Écran Ce soir : recettes avec ce que j’ai déjà" width="210"><br><sub><b>Ce soir</b> · avec ce que j’ai déjà</sub></td>
     <td align="center" width="33%"><img src="docs/courses.jpg" alt="Liste de courses rangée par rayon" width="210"><br><sub><b>Courses</b> · par rayon, à cocher</sub></td>
-    <td align="center" width="33%"><img src="docs/plan-jour.jpg" alt="Plan jour par jour avec les sessions de cuisine" width="210"><br><sub><b>Plan</b> · jour par jour, sessions</sub></td>
+    <td align="center" width="33%"><img src="docs/explorer.jpg" alt="Explorer les recettes : 2 067 recettes en cartes illustrées" width="210"><br><sub><b>Explorer</b> · 2 067 recettes illustrées</sub></td>
   </tr>
 </table>
 
