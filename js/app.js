@@ -7,7 +7,7 @@ import * as TH from './theme.js';
 import { splash } from './splash.js';
 import { FACTS } from './facts.js';
 
-const VERSION = '2.6.3';
+const VERSION = '2.6.4';
 const KEY = 'prepfiction.v1';
 const R = Object.fromEntries(RECIPES.map(r => [r.id, r]));
 const STEPS = ['store', 'people', 'meals', 'days', 'kit', 'diet', 'vibe', 'target', 'allergies', 'dislikes', 'pantry', 'budget'];

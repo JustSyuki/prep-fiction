@@ -74,12 +74,35 @@ Chaque `git push` redéploie le site automatiquement.
 
 **Régénérer les banques** : `python3 tools/build_world.py` (recettes UniTools) et `python3 tools/build_orc.py` (Open Recipe Corpus, télécharge le corpus dans `tools/raw/`, filtre et traduit ; le cache de traduction `tools/raw/orc-fr.json` est réutilisé, sinon le script appelle le service gratuit de Google sans clé — connexion nécessaire la première fois).
 
-## Crédits
+## Données et vie privée
 
-- Recettes du monde : [UniTools](https://theunitools.com), CC BY-SA 4.0.
-- Banque ouverte : [Open Recipe Corpus](https://github.com/Rippy1911/open-recipe-corpus) (Wikibooks et autres sources libres), CC BY-SA 4.0 ; attribution et lien sur chaque recette.
-- Photos : Wikimedia Commons, auteur et licence sur chaque recette.
+- **Sans compte** (ou avec `?local`) : toutes les données restent dans le navigateur de l'appareil.
+- **Avec un compte** : un seul document Firestore par utilisateur (`users/{uid}`), lisible et modifiable uniquement par ce compte grâce à [`firestore.rules`](firestore.rules).
+- Aucune publicité, aucun traceur, aucune analyse d'audience. Les seuls appels réseau sont Firebase (si configuré), le site (mise à jour hors ligne) et, à la génération des banques de recettes uniquement, les sources ouvertes et le service de traduction gratuit de Google.
+- La clé `apiKey` Firebase présente dans `js/firebase-config.js` est une clé publique d'application Web : elle identifie le projet, elle n'autorise rien à elle seule. La sécurité repose sur les règles Firestore et les domaines autorisés.
+
+## Crédits et licences
+
+- **Code de l'application** (HTML, CSS, JavaScript, scripts) : © 2026 Alexandre Raposo Fernandes, licence [MIT](LICENSE).
+- **Recettes du monde** (`js/world.js`) : [UniTools World Recipes](https://theunitools.com/en/data), licence [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.fr). Recettes adaptées au catalogue d'ingrédients de l'appli, crédit et lien sur chaque recette.
+- **Banque ouverte** (`js/bank.js`) : [Open Recipe Corpus](https://github.com/Rippy1911/open-recipe-corpus) (Wikibooks et autres sources libres), licence CC BY-SA 4.0 ; recettes sélectionnées, traduites en français et créditées (auteur et lien) sur chaque fiche.
+- **Contenus dérivés CC BY-SA 4.0** : les données de `js/world.js` et `js/bank.js` (recettes, traductions, adaptations) sont elles-mêmes distribuées sous licence CC BY-SA 4.0. La licence MIT du dépôt s'applique au code de l'application ; elle ne remplace pas la licence CC BY-SA 4.0 de ces deux fichiers.
+- **Photos des recettes** (`assets/recipes/`) : Wikimedia Commons ; auteur et licence affichés sur chaque recette.
+- **Traductions automatiques** : service de traduction gratuit de Google (sans clé), utilisé uniquement par `tools/build_orc.py` pour traduire les recettes anglaises ; l'anglais reste disponible dans l'appli.
+- **Valeurs nutritionnelles** (`js/nutrition.js`) : estimations construites par `tools/build_nutrition.py` à partir des ingrédients et de tables moyennes.
+- **Icône** : « Pf. » en Didot, créée pour Prep Fiction (`icon.svg` est vectorisé, sans dépendance à la police).
+- **Polices** : polices système (Didot, Georgia, -apple-system / SF Pro) selon la plateforme ; aucune police externe n'est embarquée.
+- **Hébergement et services** : Cloudflare Workers (site), Firebase Authentication et Cloud Firestore (comptes et synchronisation, facultatifs).
+
+## Mentions et avertissements
+
+- **Prix** : estimations calculées à partir d'un prix moyen par produit et d'un indice par enseigne. Ce ne sont **pas** des relevés en direct ; les économies affichées sont indicatives.
+- **Nutrition** : valeurs approximatives, estimées pour 100 g/ml et par pièce. Prep Fiction n'est **pas un avis médical ou diététique** : vérifiez les allergènes, les dates et la cuisson, et adaptez les portions à votre situation.
+- **Recettes traduites** : les recettes de la banque ouverte sont traduites automatiquement depuis l'anglais ; quelques tournures ou quantités peuvent être approximatives. Les recettes du monde sont adaptées au catalogue d'ingrédients de l'appli.
+- **Allergies et régimes** : les filtres (allergènes, régime, aversions) aident à choisir mais ne garantissent pas l'absence de traces ; lisez les étiquettes des produits achetés.
+- **Non-affiliation** : Prep Fiction est un projet personnel, sans lien avec UniTools, Open Recipe Corpus, Wikibooks, Wikimedia, Google, Cloudflare ou Firebase. Ces noms et marques appartiennent à leurs propriétaires respectifs.
+- **Nom** : « Prep Fiction » est un jeu de mots humoristique sur *Pulp Fiction* ; aucun lien avec les ayants droit du film.
 
 ## Licence
 
-[MIT](LICENSE). Fais-en ce que tu veux, une mention fait plaisir.
+Code : [MIT](LICENSE) — fais-en ce que tu veux, une mention fait plaisir. Données de recettes : CC BY-SA 4.0 (voir ci-dessus).
