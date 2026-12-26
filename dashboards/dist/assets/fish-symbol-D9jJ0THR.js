@@ -1,0 +1,1 @@
+import{Et as e}from"./index-C2d-_xBM.js";var t=[[`path`,{d:`M2 16s9-15 20-4C11 23 2 8 2 8`,key:`h4oh4o`}]],n=e(`fish-symbol`,t);export{t as __iconNode,n as default};

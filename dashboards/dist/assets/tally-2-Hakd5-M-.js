@@ -1,0 +1,1 @@
+import{Et as e}from"./index-C2d-_xBM.js";var t=[[`path`,{d:`M4 4v16`,key:`6qkkli`}],[`path`,{d:`M9 4v16`,key:`81ygyz`}]],n=e(`tally-2`,t);export{t as __iconNode,n as default};
