@@ -22,10 +22,4 @@ assets/raw
 worker.mjs
 server.mjs
 lib
-generated
-dashboards/src
-dashboards/index.html
-dashboards/vite.config.ts
-dashboards/package.json
-dashboards/tsconfig.json
 .dev.vars

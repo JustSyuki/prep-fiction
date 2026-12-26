@@ -128,6 +128,7 @@ const I = Object.fromEntries(Object.entries({
   bulb: '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V17h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  ai: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3ZM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/>',
 }).map(([k, v]) => [k, `<svg viewBox="0 0 24 24" aria-hidden="true">${v}</svg>`]));
 
 // Chiffres qui défilent : <b data-num="12.5" data-fmt="money">
@@ -491,7 +492,7 @@ function viewHub() {
     <button class="row" data-a="goPantry"><span class="badge">${I.fridge}</span><span class="grow">${t('myPantry')}${n ? `<small>${t('inPantry', { n })}</small>` : ''}</span>${I.chevR}</button>
     <button class="row" data-a="noShop"><span class="badge">${I.basket}</span><span class="grow">${t('cookNow')}<small>${t('noShopD')}</small></span>${I.chevR}</button>
     <button class="row" data-a="goExplore"><span class="badge">${I.globe}</span><span class="grow">${t('hubExplore')}<small>${t('hubExploreD', { n: num(RECIPES.length) })}</small></span>${I.chevR}</button>
-    <button class="row" data-a="goDash"><span class="badge">${I.chart}</span><span class="grow">${t('hubDash')}<small>${t('hubDashD')}</small></span>${I.chevR}</button>
+    <button class="row" data-a="goDash"><span class="badge">${I.ai}</span><span class="grow">${t('hubDash')}<small>${t('hubDashD')}</small></span>${I.chevR}</button>
   </div>
   ${factCard()}`;
 }
@@ -962,7 +963,7 @@ const A = {
   fhub: () => { Object.assign(ui, { tab: 'fridge', fseg: 'hub', q: '' }); top(); },
   goPantry: () => { Object.assign(ui, { tab: 'fridge', fseg: 'pantry', q: '' }); top(); },
   goExplore: () => { Object.assign(ui, { tab: 'explore', q: '' }); top(); },
-  goDash: () => { location.href = '/dashboards/'; },
+  goDash: () => { location.href = '/ai/'; },
   assist: () => {
     if (S.assist.off) return;
     if (ui.bubble) { clearTimeout(bubbleTm); ui.bubble = null; renderAssist(); return; }

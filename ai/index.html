@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#F1F1F6" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Prep Fiction IA" />
+    <title>Prep Fiction · IA</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/css/app.css" />
+    <link rel="stylesheet" href="/ai/ai.css" />
+  </head>
+  <body>
+    <div id="ai">
+      <header class="ai-top">
+        <a class="icon-btn" href="/" id="back" aria-label="Retour">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+        </a>
+        <div class="ai-brand">
+          <img src="/icon.svg" alt="" width="36" height="36" />
+          <div class="grow">
+            <b id="aiTitle">Prep Fiction IA</b>
+            <small id="aiSub">Ton assistant cuisine</small>
+          </div>
+        </div>
+        <button class="icon-btn" id="reset" type="button" aria-label="Nouvelle conversation">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        </button>
+      </header>
+
+      <main id="msgs" class="ai-msgs" aria-live="polite"></main>
+
+      <form id="composer" class="ai-composer" autocomplete="off">
+        <div class="ai-inputwrap">
+          <textarea id="input" rows="1" enterkeyhint="send" placeholder="Pose ta question…" aria-label="Ta question"></textarea>
+          <button id="send" class="ai-send" type="submit" aria-label="Envoyer">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+          </button>
+        </div>
+        <p class="ai-foot" id="aiFoot">Réponses générées par IA · estimations par portion</p>
+      </form>
+    </div>
+    <script type="module" src="/ai/ai.js"></script>
+  </body>
+</html>

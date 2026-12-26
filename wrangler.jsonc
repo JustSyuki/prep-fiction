@@ -1,5 +1,5 @@
 // Config Cloudflare Workers. Le nom doit être identique au projet Cloudflare ("prep-fiction").
-// Site + petite API (dashboards OpenUI) dans le même Worker.
+// Site + petite API (chat IA, /api/chat) dans le même Worker.
 // La clé THESYS_API_KEY se met en secret : npx wrangler secret put THESYS_API_KEY
 {
   "name": "prep-fiction",
@@ -13,7 +13,6 @@
     "html_handling": "none"
   },
   "vars": {
-    "OPENUI_MODEL": "google/gemini-4-hydrogen-free",
-    "OPENUI_DASHBOARD_MODEL": "google/gemini-4-neon-free"
+    "PF_AI_MODEL": "google/gemini-4-hydrogen-free"
   }
 }
