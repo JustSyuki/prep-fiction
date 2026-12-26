@@ -788,7 +788,7 @@ function renderAssist() {
   const el = document.getElementById('assist');
   if (!el) return;
   const hide = !S.assist || S.assist.off || ui.sheet || ui.wiz || ui.tour >= 0 || ui.auth === 'loading' || (ui.auth === 'out' && !S.guest);
-  el.innerHTML = hide ? '' : `${ui.bubble ? `<div class="abubble" role="status" data-key="b-${ui.bubble.id}"><span>${esc(t(ui.bubble.key, ui.bubble.vars || {}))}</span></div>` : ''}
+  el.innerHTML = hide ? '' : `${ui.bubble ? `<div class="abubble" role="status" data-key="b-${ui.bubble.id}"><span>${esc(t(ui.bubble.key, ui.bubble.vars || {}))}</span><button class="abubble-go" data-a="goDash">${t('askAI')}${I.chevR}</button></div>` : ''}
     <button class="abtn" data-a="assist" aria-label="${t('assistName')}">${PIP}</button>`;
 }
 // Conseil contextuel la première fois qu'on voit un écran (une fois le tuto fini).
@@ -965,6 +965,7 @@ const A = {
   goDash: () => { location.href = '/dashboards/'; },
   assist: () => {
     if (S.assist.off) return;
+    if (ui.bubble) { clearTimeout(bubbleTm); ui.bubble = null; renderAssist(); return; }
     const c = assistCtx(), list = TIPS[c] || TIPS.hub, k = list[ui.tipIdx % list.length];
     ui.tipIdx++;
     S.assist.tips[c] = true;

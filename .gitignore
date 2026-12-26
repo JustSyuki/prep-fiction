@@ -5,3 +5,5 @@ tools/raw/
 
 .env
 .env.local
+
+.dev.vars

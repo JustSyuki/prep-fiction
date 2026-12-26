@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { createOpenAI } from "@ai-sdk/openai";
 import { streamText, convertToModelMessages, stepCountIs } from "ai";
 import { OpenUIApiError, ToolExecutionError } from "@openuidev/server";
-import { openui, dashboards } from "./lib/openui.mjs";
+import { createOpenUI } from "./lib/openui.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 // Minimal .env loader (no dependency). Existing environment values win.
@@ -22,6 +22,8 @@ for (const file of [".env.local", ".env"]) {
     if (process.env[m[1]] === undefined) process.env[m[1]] = value;
   }
 }
+
+const { openui, dashboards } = createOpenUI(process.env);
 
 const PORT = Number(process.env.PF_PORT || 4173);
 const HOST = "127.0.0.1";
