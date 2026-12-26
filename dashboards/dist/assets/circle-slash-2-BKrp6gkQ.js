@@ -1,1 +1,0 @@
-import{Et as e}from"./index-C2d-_xBM.js";var t=[[`path`,{d:`M22 2 2 22`,key:`y4kqgn`}],[`circle`,{cx:`12`,cy:`12`,r:`10`,key:`1mglay`}]],n=e(`circle-slash-2`,t);export{t as __iconNode,n as default};

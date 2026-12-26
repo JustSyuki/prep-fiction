@@ -1,1 +1,0 @@
-import{Et as e}from"./index-C2d-_xBM.js";var t=[[`path`,{d:`M5 11V5H11`,key:`3q78g9`}],[`path`,{d:`M5 5L19 19`,key:`5zm2fv`}]],n=e(`move-up-left`,t);export{t as __iconNode,n as default};

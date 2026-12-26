@@ -1,0 +1,238 @@
+/* Prep Fiction · Dashboards — reprend le thème de l'appli (verre liquide, 4 thèmes, accents). */
+
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+  --display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
+  --bg: #F1F1F6; --surface: #FFFFFF; --surface2: #FFFFFF; --float: rgba(255, 255, 255, .72);
+  --fill: rgba(17, 17, 24, .06); --fill2: rgba(120, 120, 128, .2); --line: rgba(17, 17, 24, .08);
+  --rim: transparent; --sheen: transparent;
+  --text: #0F0F14; --text2: #5F5F69; --text3: #9C9CA6;
+  --ink: #0F0F14; --on-ink: #FFFFFF;
+  --accent: #FFC21A; --on-accent: #17140A; --accent-ink: #8A6400;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 8px 24px rgba(0, 0, 0, .05);
+  --r: 18px; --r-lg: 26px;
+  color-scheme: light;
+}
+:root[data-dark="1"] {
+  --bg: #050508; --surface: #16161A; --surface2: #26262C; --float: rgba(30, 30, 36, .7);
+  --fill: rgba(255, 255, 255, .08); --fill2: rgba(120, 120, 128, .34); --line: rgba(255, 255, 255, .09);
+  --text: #F5F5F8; --text2: #A3A3AD; --text3: #6B6B75;
+  --ink: #F5F5F8; --on-ink: #0F0F14;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 30px rgba(0, 0, 0, .35);
+  color-scheme: dark;
+}
+:root[data-theme="paper"] {
+  --bg: #F5F3EE; --surface: #FFFDF8; --surface2: #FFFFFF; --float: rgba(255, 253, 248, .8);
+  --text: #1C1A16; --text2: #6B655A; --text3: #A39D90; --ink: #1C1A16; --line: rgba(60, 50, 30, .1); --fill: rgba(60, 50, 30, .06);
+  --shadow: 0 1px 2px rgba(60, 50, 30, .05), 0 8px 24px rgba(60, 50, 30, .06);
+}
+:root[data-theme="noir"] { --bg: #000; --surface: #111113; --surface2: #222226; --shadow: none; }
+:root[data-glass="1"] {
+  --surface: rgba(255, 255, 255, .62); --surface2: rgba(255, 255, 255, .85); --float: rgba(255, 255, 255, .42);
+  --rim: rgba(255, 255, 255, .75); --sheen: rgba(255, 255, 255, .55); --line: rgba(17, 17, 24, .07);
+  --shadow: 0 1px 1px rgba(255, 255, 255, .6) inset, 0 -1px 1px rgba(0, 0, 0, .03) inset, 0 10px 30px rgba(40, 30, 80, .08);
+}
+:root[data-glass="1"][data-dark="1"] {
+  --surface: rgba(28, 28, 34, .62); --surface2: rgba(70, 70, 80, .6); --float: rgba(24, 24, 30, .5);
+  --rim: rgba(255, 255, 255, .16); --sheen: rgba(255, 255, 255, .07); --line: rgba(255, 255, 255, .08);
+  --shadow: 0 1px 0 rgba(255, 255, 255, .1) inset, 0 12px 32px rgba(0, 0, 0, .4);
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+html { -webkit-text-size-adjust: 100%; background: var(--bg); }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 400 16px/1.42 var(--font); -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+}
+
+/* La page entière suit le thème de l'appli et laisse la place à l'encoche du téléphone. */
+.pf-dash {
+  height: 100dvh; padding-top: env(safe-area-inset-top);
+  background:
+    radial-gradient(120% 60% at 10% 0%, color-mix(in srgb, var(--accent) 26%, var(--bg)), var(--bg) 60%);
+  color: var(--text); font-family: var(--font);
+}
+.pf-dash * { font-family: inherit; }
+.pf-dash .openui-agent-container { background-color: transparent; }
+.pf-dash .openui-agent-sidebar-container,
+.pf-dash .openui-agent-container--mobile .openui-agent-sidebar-container {
+  background-color: var(--bg) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+}
+.pf-dash .openui-agent-composer-slot { padding-bottom: env(safe-area-inset-bottom); }
+
+/* ---------- Panneau dashboard : occupe l'écran et défile jusqu'en bas ---------- */
+.pf-dash .openui-detailed-view-overlay { background: var(--bg); }
+.pf-dash .openui-detailed-view-panel { min-height: 0; overflow: hidden; background: var(--bg); }
+.pf-dash .openui-detailed-view-panel__header {
+  padding: 10px 12px 10px 18px; border-bottom: 1px solid var(--line);
+  background: var(--float); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
+}
+.pf-dash .openui-detailed-view-panel__title {
+  font: 700 17px/1.25 var(--display); letter-spacing: -.02em; color: var(--text);
+}
+.pf-dash .openui-artifact-panel {
+  display: flex; flex: 1 1 0%; flex-direction: column;
+  min-height: 0; height: auto; padding: 0;
+}
+.pf-dash .openui-artifact-content {
+  flex: 1 1 0%; height: auto; min-height: 0;
+  overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+}
+
+/* ---------- Jetons du dashboard alignés sur l'appli ---------- */
+.pf-dash [data-dashboard-mode] {
+  --openui-dashboard-page: var(--bg) !important;
+  --openui-dashboard-surface: var(--surface) !important;
+  --openui-dashboard-surface-subtle: var(--fill) !important;
+  --openui-dashboard-border: var(--line) !important;
+  --openui-dashboard-border-strong: color-mix(in srgb, var(--text) 14%, transparent) !important;
+  --openui-dashboard-ink: var(--text) !important;
+  --openui-dashboard-ink-secondary: var(--text2) !important;
+  --openui-dashboard-ink-muted: var(--text3) !important;
+  --openui-dashboard-grid: var(--line) !important;
+  --openui-dashboard-accent: var(--accent) !important;
+  --openui-dashboard-accent-ink: var(--on-accent) !important;
+  --openui-dashboard-radius: var(--r-lg) !important;
+  --openui-dashboard-radius-md: 14px !important;
+  --openui-dashboard-radius-sm: 10px !important;
+  --openui-dashboard-shadow: var(--shadow) !important;
+  --openui-dashboard-series-1: #FFB800 !important;
+  --openui-dashboard-series-2: #22C79A !important;
+  --openui-dashboard-series-3: #3D8BFF !important;
+  --openui-dashboard-series-4: #FF5A3C !important;
+  --openui-dashboard-series-5: #9C6BFF !important;
+  --openui-dashboard-series-6: #FF9A6B !important;
+  --openui-dashboard-series-7: #8CBF3F !important;
+  --openui-dashboard-series-8: #00C2D1 !important;
+  --openui-dashboard-muted-mark: color-mix(in srgb, var(--text) 26%, transparent) !important;
+  --openui-dashboard-seq-1: #FFF7DF !important;
+  --openui-dashboard-seq-2: #FFEFC2 !important;
+  --openui-dashboard-seq-3: #FFE39A !important;
+  --openui-dashboard-seq-4: #FFD66B !important;
+  --openui-dashboard-seq-5: #FFC93D !important;
+  --openui-dashboard-seq-6: #F5B500 !important;
+  --openui-dashboard-seq-7: #D99A00 !important;
+  --openui-dashboard-seq-8: #B07B00 !important;
+  --openui-dashboard-seq-9: #8A5F00 !important;
+  --openui-dashboard-seq-ink-7: #ffffff !important;
+  --openui-dashboard-seq-ink-8: #ffffff !important;
+  --openui-dashboard-seq-ink-9: #ffffff !important;
+  --openui-dashboard-good: #079455 !important;
+  --openui-dashboard-warning: #B97A00 !important;
+  --openui-dashboard-warning-soft: color-mix(in srgb, var(--accent) 22%, transparent) !important;
+  --openui-dashboard-warning-mark: var(--accent) !important;
+}
+:root[data-dark="1"] .pf-dash [data-dashboard-mode] {
+  --openui-dashboard-seq-1: #2A220C !important;
+  --openui-dashboard-seq-2: #3D300F !important;
+  --openui-dashboard-seq-3: #544112 !important;
+  --openui-dashboard-seq-4: #6E5614 !important;
+  --openui-dashboard-seq-5: #8F6E15 !important;
+  --openui-dashboard-seq-6: #B58A15 !important;
+  --openui-dashboard-seq-7: #D9A61A !important;
+  --openui-dashboard-seq-8: #F2BE33 !important;
+  --openui-dashboard-seq-9: #FFD666 !important;
+  --openui-dashboard-seq-ink-1: var(--text) !important;
+  --openui-dashboard-seq-ink-2: var(--text) !important;
+  --openui-dashboard-seq-ink-3: var(--text) !important;
+  --openui-dashboard-seq-ink-4: var(--text) !important;
+  --openui-dashboard-seq-ink-5: var(--text) !important;
+  --openui-dashboard-seq-ink-6: #17140A !important;
+  --openui-dashboard-seq-ink-7: #17140A !important;
+  --openui-dashboard-seq-ink-8: #17140A !important;
+  --openui-dashboard-seq-ink-9: #17140A !important;
+}
+
+/* ---------- Mise en page téléphone ---------- */
+.pf-dash .openui-dashboard-root { font-family: var(--font); }
+.pf-dash .openui-dashboard-dashboard {
+  gap: 22px; padding: 12px 14px calc(env(safe-area-inset-bottom) + 32px);
+}
+.pf-dash .openui-dashboard-section { gap: 10px; }
+.pf-dash .openui-dashboard-section-head {
+  gap: 3px; padding: 0 4px; border-radius: 0; background: transparent;
+}
+.pf-dash .openui-dashboard-section-title {
+  font: 700 17px/1.2 var(--display); letter-spacing: -.02em; color: var(--text);
+}
+.pf-dash .openui-dashboard-section-description {
+  font-size: 13px; line-height: 1.4; color: var(--text2);
+}
+.pf-dash .openui-dashboard-cell > .openui-dashboard-card { min-height: 0 !important; }
+.pf-dash .openui-dashboard-card {
+  gap: 10px; padding: 16px; border-radius: var(--r-lg);
+  border: 1px solid var(--rim); background-color: var(--surface);
+  background-image: linear-gradient(160deg, var(--sheen), transparent 38%);
+  box-shadow: var(--shadow);
+}
+.pf-dash .openui-dashboard-card-title {
+  font-size: 15px; font-weight: 700; letter-spacing: -.015em; line-height: 1.3;
+}
+.pf-dash .openui-dashboard-card-subtitle { font-size: 12.5px; line-height: 1.35; }
+
+/* Barre de filtres : plus de débordement sur petit écran */
+.pf-dash .openui-dashboard-filterbar {
+  margin: 0; gap: 8px; padding: 8px 10px; border-radius: var(--r);
+  border: 1px solid var(--rim); background-color: var(--surface); box-shadow: var(--shadow);
+}
+.pf-dash .openui-dashboard-filterbar-menu,
+.pf-dash .openui-dashboard-filter-button {
+  height: 34px; border-radius: 999px; border: 1px solid var(--line);
+  background-color: var(--fill); color: var(--text); font-size: 13px; font-weight: 600;
+}
+
+/* Bandeau de chiffres clés : 2 colonnes au lieu de 5 cartes empilées */
+.pf-dash .openui-dashboard-kpis {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow: hidden; border-radius: var(--r-lg); border: 1px solid var(--rim);
+  background-color: var(--surface); box-shadow: var(--shadow);
+}
+.pf-dash .openui-dashboard-kpis-row { min-width: 0; border-top: 1px solid var(--line); }
+.pf-dash .openui-dashboard-kpis-row::before { display: none; }
+.pf-dash .openui-dashboard-kpis-row:nth-child(-n + 2) { border-top: 0; }
+.pf-dash .openui-dashboard-kpis-row:nth-child(odd) { border-right: 1px solid var(--line); }
+.pf-dash .openui-dashboard-kpis-row:last-child:nth-child(odd) { grid-column: 1 / -1; border-right: 0; }
+.pf-dash .openui-dashboard-kpi-cell { min-width: 0; }
+.pf-dash .openui-dashboard-kpi {
+  gap: 3px; min-width: 0; padding: 14px 14px 15px;
+  border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  background-image: none;
+}
+.pf-dash .openui-dashboard-kpi-label {
+  font-size: 12px; font-weight: 600; color: var(--text2); letter-spacing: normal;
+}
+.pf-dash .openui-dashboard-kpi-value {
+  font: 700 21px/1.12 var(--display); letter-spacing: -.03em; font-variant-numeric: tabular-nums;
+}
+.pf-dash .openui-dashboard-kpi-hint {
+  margin-top: 0; font-size: 11px; line-height: 1.3; color: var(--text3);
+}
+
+/* Légendes et axes des graphiques : passent à la ligne proprement */
+.pf-dash .openui-dashboard-chart-top { flex-wrap: wrap; gap: 4px 12px; }
+.pf-dash .openui-dashboard-chart-top > .openui-dashboard-legend + .openui-dashboard-size-key { margin-left: 0; }
+.pf-dash .openui-dashboard-legend {
+  flex-wrap: wrap; gap: 4px 12px; padding: 0; white-space: normal; font-size: 12px;
+}
+.pf-dash .openui-dashboard-size-key { flex-wrap: wrap; gap: 6px 10px; white-space: normal; }
+.pf-dash .openui-dashboard-chart-plot { min-height: 200px; }
+.pf-dash .openui-dashboard-chart .recharts-cartesian-axis-tick-value { font-size: 11px; }
+
+/* Tableaux larges : le glissement horizontal reste dans la carte (pas de débordement) */
+.pf-dash .openui-dashboard-table-wrap {
+  margin-left: -16px !important; margin-right: -16px !important;
+  padding-left: 4px !important; padding-right: 4px !important;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Écran d'accueil et chat : mêmes formes que l'appli */
+.pf-dash .openui-agent-welcome-screen { background: transparent; }
+.pf-dash .openui-agent-starter,
+.pf-dash .openui-conversation-starter {
+  border: 1px solid var(--rim); background-color: var(--surface); color: var(--text);
+  box-shadow: var(--shadow); border-radius: var(--r);
+}
+.pf-dash .openui-agent-composer-slot .openui-agent-thread-composer { background: transparent; }
