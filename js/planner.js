@@ -114,10 +114,18 @@ export function allowed(r, a) {
   return (r.ap || []).every(need => need.split('|').some(x => (a.kit || []).includes(x)));
 }
 
-// Un profil de mangeur a son objectif (kcal, protéines) ; 0 calorie = pas d'objectif.
+// Un profil de mangeur a son objectif (kcal, protéines) ; 0 calorie = pas d'objectif affiché.
+// Sans objectif, le planificateur vise quand même un repère adulte (2 000 kcal, 80 g de protéines,
+// au prorata des repas choisis) : sinon le moins cher gagne et le plan finit en crêpes à 1 400 kcal.
 const eatersOf = a => (a.who || []).map(id => [id, a.eaters?.[id]]).filter(([, e]) => e);
-const targetOf = e => (e && e.kcal > 0 ? { on: true, kcal: e.kcal, p: e.p || 0 } : null);
-const targetsOf = a => eatersOf(a).map(([, e]) => targetOf(e)).filter(Boolean);
+const REF = { kcal: 2000, p: 80 };
+function targetOf(e, a) {
+  if (!e) return null;
+  if (e.kcal > 0) return { on: true, kcal: e.kcal, p: e.p || 0 };
+  const share = (a.meals || []).reduce((s, m) => s + (SHARE[m] || 0), 0) || 1;
+  return { on: true, soft: true, kcal: Math.round(REF.kcal * share), p: Math.round(REF.p * share) };
+}
+const targetsOf = a => eatersOf(a).map(([, e]) => targetOf(e, a)).filter(Boolean);
 
 // Objectif du repas pour un objectif donné : part des calories et des protéines de la journée.
 function mealTarget(a, meal, target) {
@@ -135,7 +143,7 @@ function scaleFor(r, meal, a, target) {
 }
 
 export const scalesFor = (r, meal, a) =>
-  Object.fromEntries(eatersOf(a).map(([id, e]) => [id, scaleFor(r, meal, a, targetOf(e))]));
+  Object.fromEntries(eatersOf(a).map(([id, e]) => [id, scaleFor(r, meal, a, targetOf(e, a))]));
 
 // Quantité totale pour un jour de ce créneau : somme des portions des mangeurs + 0,6 par enfant.
 export const slotPortion = (s, a) => {
@@ -282,7 +290,7 @@ function pick(s, a, ctx, exclude = []) {
 const targetsStillOk = (slots, a) => targetStats(slots, a).every(x => x.ok);
 // Écart total aux objectifs : somme des manques par jour et par mangeur (0 = tout est tenu).
 function targetMiss(slots, a) {
-  const tracked = eatersOf(a).map(([id, e]) => [id, targetOf(e)]).filter(([, t]) => t);
+  const tracked = eatersOf(a).map(([id, e]) => [id, targetOf(e, a)]).filter(([, t]) => t);
   if (!tracked.length) return 0;
   let v = 0;
   for (let d = 0; d < a.days; d++) for (const [id, t] of tracked) {
@@ -299,7 +307,7 @@ function targetMiss(slots, a) {
 
 // Vérifie chaque jour (pas seulement la moyenne) : calories à ±5 %, protéines à 98 %.
 function dailyOk(slots, a) {
-  const tracked = eatersOf(a).map(([id, e]) => [id, targetOf(e)]).filter(([, t]) => t);
+  const tracked = eatersOf(a).map(([id, e]) => [id, targetOf(e, a)]).filter(([, t]) => t);
   if (!tracked.length) return true;
   for (let d = 0; d < a.days; d++) for (const [id, t] of tracked) {
     let k = 0, p = 0;
@@ -360,7 +368,7 @@ const OW = 5, VW = 50;
 // Objectif strict : si un jour manque de protéines, remplace un plat par une recette plus dense
 // qui garde les calories du jour dans la cible (pour chaque mangeur). Le budget passe après.
 function enforceTargets(slots, a, cap = 0) {
-  const tracked = eatersOf(a).map(([id, e]) => [id, targetOf(e)]).filter(([, t]) => t);
+  const tracked = eatersOf(a).map(([id, e]) => [id, targetOf(e, a)]).filter(([, t]) => t);
   const guarded = tracked.filter(([, t]) => t.p > 0);
   if (!guarded.length) return;
   const idx = storeIdx(a.store);
@@ -452,7 +460,7 @@ function enforceTargets(slots, a, cap = 0) {
 function fitBudget(slots, a, pantry, opts = {}) {
   if (!a.budget) return;
   const idx = storeIdx(a.store);
-  const tracked = eatersOf(a).map(([id, e]) => [id, targetOf(e)]).filter(([, t]) => t);
+  const tracked = eatersOf(a).map(([id, e]) => [id, targetOf(e, a)]).filter(([, t]) => t);
   const hasT = tracked.length > 0;
   const LIMK = 0.049, LIMP = 0.981, SOFT = 0.08;
   const need = {};

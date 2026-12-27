@@ -312,6 +312,18 @@ def main():
       **({'ph': r['slug'] + '.jpg', 'cr': f"{ph.get('author') or '?'} · {ph.get('license') or ''}"} if ph else {}),
     })
 
+  # Résumés et étapes en français (même cache et même service que tools/build_orc.py).
+  sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+  from build_orc import translate_all
+  steps_of = lambda r: r['s'][1].split('|')
+  fr = translate_all([r['sm'][1] for r in recipes] + [x for r in recipes for x in steps_of(r)])
+  for r in recipes:
+    if fr.get(r['sm'][1]):
+      r['sm'][0] = fr[r['sm'][1]]
+    parts = [fr.get(x) for x in steps_of(r)]
+    if all(parts):
+      r['s'][0] = '|'.join(x.replace('|', '/') for x in parts)
+
   cat = {k: {'n': [v[0], v[1]], 'a': v[2], 'u': v[3], 'p': v[4], 'c': v[5], 'k': v[6], **({'al': v[7]} if v[7] else {})} for k, v in CAT.items()}
   out = os.path.join(ROOT, 'js', 'world.js')
   with open(out, 'w', encoding='utf-8') as f:

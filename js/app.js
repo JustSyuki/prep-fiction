@@ -7,7 +7,7 @@ import * as TH from './theme.js';
 import { splash } from './splash.js';
 import { FACTS } from './facts.js';
 
-const VERSION = '2.6.4';
+const VERSION = '2.7.0';
 const KEY = 'prepfiction.v1';
 const R = Object.fromEntries(RECIPES.map(r => [r.id, r]));
 const STEPS = ['store', 'people', 'meals', 'days', 'kit', 'diet', 'vibe', 'target', 'allergies', 'dislikes', 'pantry', 'budget'];
@@ -44,6 +44,17 @@ function migrateProfile(p) {
   if (!out.who.length) out.who = [Object.keys(out.eaters)[0]];
   return out;
 }
+// v2.7.0 : les 1 000 recettes générées (ids « g- ») ont été retirées ; on remplace celles d'un plan déjà fait.
+function replaceGone(r) {
+  const kept = r.slots.filter(s => R[s.r]);
+  for (const s of r.slots.filter(x => !R[x.r])) {
+    const arr = [...kept, s];
+    if (!P.swap(arr, arr.length - 1, r.a, r.snap || {})) { delete r.slots; delete r.list; return; }
+    kept.push(s);
+  }
+  r.list = P.shopping(r.slots, r.a, r.snap || {});
+  r.checked = Object.fromEntries(Object.entries(r.checked || {}).filter(([id]) => r.list.items.some(x => x.id === id && x.packs)));
+}
 function migrateState(st) {
   st.profile = migrateProfile(st.profile);
   if (!st.plate || typeof st.plate !== 'object' || Array.isArray(st.plate)) st.plate = {};
@@ -53,9 +64,13 @@ function migrateState(st) {
   if (typeof st.tour !== 'boolean') st.tour = !!st.tour;
   st.runs = (st.runs || []).map(r => {
     if (r.a) r.a = migrateProfile(r.a);
+    if (r.slots && r.a && r.slots.some(s => !R[s.r])) replaceGone(r);
     if (r.slots) r.slots = r.slots.map(s => (s.scales ? s : { ...s, scales: P.scalesFor(R[s.r], s.meal, r.a) }));
     return r;
   });
+  const known = ids => (Array.isArray(ids) ? ids.filter(id => R[id]) : []);
+  if (st.taste) { st.taste.love = known(st.taste.love); st.taste.nope = known(st.taste.nope); }
+  st.recent = known(st.recent);
   return st;
 }
 let S = (() => { try { return migrateState({ ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }); } catch { return fresh(); } })();
@@ -103,7 +118,7 @@ const taste = a => ({ ...a, love: S.taste.love, nope: S.taste.nope, loveCu: S.ta
 
 function amount(id, n) {
   const u = ING[id].u;
-  if (u === 'pc') return `${num(n, 1)} ${t('pcs')}`;
+  if (u === 'pc') return `${num(n, 1)} ${n > 1 ? t('pcs') : t('pcs').replace(/s$/, '')}`;
   if (n >= 1000) return `${num(n / 1000, 2)} ${u === 'g' ? 'kg' : 'L'}`;
   return `${num(n >= 20 ? Math.round(n / 5) * 5 : n, 0)} ${u}`;
 }
@@ -142,7 +157,7 @@ function countUp() {
     let t0 = 0;
     const step = now => {
       if (!t0) t0 = now;
-      const k = Math.min(1, (now - t0) / 750), e = 1 - Math.pow(2, -10 * k);
+      const k = Math.min(1, (now - t0) / 750), e = k === 1 ? 1 : 1 - Math.pow(2, -10 * k);
       if (el._v !== to) return;
       el.textContent = f(from + (to - from) * e);
       if (k < 1) requestAnimationFrame(step);
@@ -586,9 +601,10 @@ function wizard() {
   const w = ui.wiz, step = w.steps[w.i], last = w.i === w.steps.length - 1;
   const prog = STEPS.indexOf(step) + 1;
   const hint = T[S.lang]['h_' + step];
+  const gen = `<button class="btn" data-a="generate" ${ui.busy ? 'disabled aria-busy="true"' : ''}>${ui.busy ? t('generating') : t('generate')}</button>`;
   const foot = step === 'recap'
-    ? `<button class="btn" data-a="generate">${t('generate')}</button><button class="btn ghost" data-a="wnext">${t('reviewAll')}</button>`
-    : `<button class="btn" data-a="${last && !w.one ? 'generate' : 'wnext'}">${w.one ? t('done') : last ? t('generate') : t('continue')}</button>`;
+    ? `${gen}<button class="btn ghost" data-a="wnext">${t('reviewAll')}</button>`
+    : last && !w.one ? gen : `<button class="btn" data-a="wnext">${w.one ? t('done') : t('continue')}</button>`;
   return `<div class="wiz" data-key="wiz">
     <header class="wiz-top"><button class="icon-btn" data-a="wback" aria-label="${t('back')}">${I.chevL}</button>
       <div class="dots" style="--p:${prog / STEPS.length}"><i></i></div>
@@ -624,6 +640,8 @@ function generate() {
 }
 
 // ---------- feuilles ----------
+// Moins de 3 jours par course restants : moins de courses que demandé, et le sélecteur l'affiche.
+function setupRuns() { const st = ui.setup; st.runs = planRuns(st.when, st.count); st.count = st.runs.length; }
 function planRuns(when, count) {
   const now = new Date();
   const first = when === 'this' ? new Date(now.getFullYear(), now.getMonth(), now.getDate()) : new Date(now.getFullYear(), now.getMonth() + 1, 1);
@@ -777,9 +795,9 @@ const TIPS = {
 };
 const assistCtx = () => (ui.sheet ? 'sheet:' + ui.sheet.type : ui.wiz ? 'wiz' : ui.tab === 'fridge' ? ui.fseg : ui.tab);
 let bubbleTm = 0;
-function bubble(key, vars, ms = 5200) {
+function bubble(key, vars, ms = 5200, ai = false) {
   if (!S.assist || S.assist.off) return;
-  ui.bubble = { key, vars, id: Date.now() };
+  ui.bubble = { key, vars, id: Date.now(), ctx: assistCtx(), ai };
   renderAssist();
   clearTimeout(bubbleTm);
   bubbleTm = setTimeout(() => { ui.bubble = null; renderAssist(); }, ms);
@@ -789,11 +807,12 @@ function renderAssist() {
   const el = document.getElementById('assist');
   if (!el) return;
   const hide = !S.assist || S.assist.off || ui.sheet || ui.wiz || ui.tour >= 0 || ui.auth === 'loading' || (ui.auth === 'out' && !S.guest);
-  el.innerHTML = hide ? '' : `${ui.bubble ? `<div class="abubble" role="status" data-key="b-${ui.bubble.id}"><span>${esc(t(ui.bubble.key, ui.bubble.vars || {}))}</span><button class="abubble-go" data-a="goDash">${t('askAI')}${I.chevR}</button></div>` : ''}
+  el.innerHTML = hide ? '' : `${ui.bubble ? `<div class="abubble" role="status" data-key="b-${ui.bubble.id}"><span>${esc(t(ui.bubble.key, ui.bubble.vars || {}))}</span>${ui.bubble.ai ? `<button class="abubble-go" data-a="goDash">${t('askAI')}${I.chevR}</button>` : ''}</div>` : ''}
     <button class="abtn" data-a="assist" aria-label="${t('assistName')}">${PIP}</button>`;
 }
 // Conseil contextuel la première fois qu'on voit un écran (une fois le tuto fini).
 function afterRender() {
+  if (ui.bubble && ui.bubble.ctx !== assistCtx()) { clearTimeout(bubbleTm); ui.bubble = null; renderAssist(); }
   if (!S.assist || S.assist.off || !S.tour || ui.sheet || ui.wiz || ui.tour >= 0 || ui.bubble) return;
   const c = assistCtx(), list = TIPS[c];
   if (!list || S.assist.tips[c]) return;
@@ -884,10 +903,20 @@ const A = {
   wnext: () => { const w = ui.wiz; if (w.one) { w.i = 0; w.one = false; } else w.i++; Object.assign(ui, { dir: 1, q: '' }); top(); },
   wback: () => { const w = ui.wiz; if (w.one) { w.i = 0; w.one = false; } else if (w.i === 0) ui.wiz = null; else w.i--; Object.assign(ui, { dir: -1, q: '' }); top(); },
   wgo: d => { Object.assign(ui.wiz, { i: ui.wiz.steps.indexOf(d.v), one: true }); ui.dir = 1; top(); },
-  generate,
-  setup: () => { ui.setup = { when: 'this', count: 3 }; ui.setup.runs = planRuns('this', 3); openSheet('setup'); },
-  setupWhen: d => { ui.setup.when = d.v; ui.setup.runs = planRuns(d.v, ui.setup.count); },
-  setupCount: d => { ui.setup.count = +d.v; ui.setup.runs = planRuns(ui.setup.when, +d.v); },
+  generate: async () => {
+    ui.busy = true;
+    render();
+    await new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
+    try { generate(); } finally { ui.busy = false; }
+  },
+  setup: () => {
+    const now = new Date(), left = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() + 1;
+    ui.setup = { when: left < 7 ? 'next' : 'this', count: 3 };
+    setupRuns();
+    openSheet('setup');
+  },
+  setupWhen: d => { ui.setup.when = d.v; ui.setup.count = 3; setupRuns(); },
+  setupCount: d => { ui.setup.count = +d.v; setupRuns(); },
   setupSave: () => {
     if (S.runs.some(r => r.slots) && !confirm(t('replaceConfirm'))) return;
     const id = Date.now().toString(36);
@@ -971,7 +1000,7 @@ const A = {
     ui.tipIdx++;
     S.assist.tips[c] = true;
     save();
-    bubble(k, {}, 5600);
+    bubble(k, {}, 5600, true);
   },
   tourNext: () => { ui.tour = Math.min(TOUR.length - 1, (ui.tour < 0 ? 0 : ui.tour) + 1); },
   tourSkip: () => { ui.tour = -1; S.tour = true; save(); },

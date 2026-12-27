@@ -7,7 +7,7 @@ try { saved = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch {}
 const theme = saved.theme || { name: "glass", accent: "pulp", calm: false };
 apply(theme, Boolean(theme.calm));
 
-const lang = (saved.lang || (navigator.language || "fr").startsWith("fr") ? "fr" : "en") === "en" ? "en" : "fr";
+const lang = (saved.lang || ((navigator.language || "fr").startsWith("fr") ? "fr" : "en")) === "en" ? "en" : "fr";
 const store = (saved.profile && saved.profile.store) || "carrefour";
 
 const TXT = {

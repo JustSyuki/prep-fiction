@@ -182,4 +182,11 @@ for (const r of [RECIPES[0], R.bolo, R['w-farikal']]) {
 const eggM = P.ingMacro('eggs', 2);
 assert.ok(Math.abs(eggM[0] - 143) < 1, `2 œufs = ${Math.round(eggM[0])} kcal`);
 
+// sans objectif, le plan vise quand même un repère adulte (≈ 1 800 kcal pour p'tit déj + déj + dîner) dans le budget
+const noGoal = { ...base, meals: ['b', 'l', 'd'], kit: ['stove', 'oven', 'micro'], budget: 80 };
+const ng = P.buildPlan(noGoal, start), ngStat = P.targetStats(ng.slots, noGoal)[0], ngShop = P.shopping(ng.slots, noGoal);
+assert.ok(ngStat.kcal > 1600 && ngStat.p > 70, `sans objectif : ${Math.round(ngStat.kcal)} kcal, ${Math.round(ngStat.p)} g / jour`);
+assert.ok(!ngStat.on && ngStat.ok, 'sans objectif : aucune alerte affichée');
+assert.ok(ngShop.total <= 80, `sans objectif : ${ngShop.total.toFixed(2)} € pour 80 €`);
+
 log(`ok · ${RECIPES.length} recettes · plan 10 j = ${L1.total.toFixed(2)} € · duo = ${shopBoth.total.toFixed(2)} € · solo = ${shopSolo.total.toFixed(2)} € · budget serré = ${tight.total.toFixed(2)} € · Auchan 80 € objectif = ${auchanShop.total.toFixed(2)} € · Auchan 80 € simple = ${simpleShop.total.toFixed(2)} € · assiette pâtes+sauce = ${Math.round(plate[0])} kcal / ${plateCost.toFixed(2)} €`);

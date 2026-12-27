@@ -11,7 +11,9 @@ function json(status, body) {
 async function handleChat(request, env) {
   if (request.method !== "POST") return json(405, { error: "Method not allowed" });
   try {
-    const body = await request.json();
+    const raw = await request.text();
+    if (raw.length > 64 * 1024) return json(413, { error: "Body too large" });
+    const body = JSON.parse(raw || "{}");
     const messages = cleanMessages(body.messages);
     if (!messages.length) return json(400, { error: "No message." });
 
